@@ -9,7 +9,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 from app.config import SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, SESSION_SECRET
-from app.database import User, get_db
+from app.database import SessionLocal, User, get_db
 from app.services.auth_service import user_to_dict
 
 _serializer = URLSafeTimedSerializer(SESSION_SECRET, salt="screener-auth")
@@ -47,6 +47,26 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="Oturum gerekli. Lütfen giriş yapın.")
     return user
+
+
+def get_current_user_light(
+    screener_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> User:
+    """Identify the caller without holding a DB connection for the whole request.
+
+    For endpoints that never touch the database (tester, chart, polling): the
+    user is read, detached, and the connection goes straight back to the pool.
+    Do not use this where the handler needs the user attached to its own session.
+    """
+    db = SessionLocal()
+    try:
+        user = get_user_from_token(db, screener_session)
+        if not user:
+            raise HTTPException(status_code=401, detail="Oturum gerekli. Lütfen giriş yapın.")
+        db.expunge(user)
+        return user
+    finally:
+        db.close()
 
 
 def get_current_admin(user: User = Depends(get_current_user)) -> User:

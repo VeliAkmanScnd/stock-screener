@@ -558,6 +558,8 @@ def start_review(config: dict[str, Any] | None = None, *, resume: bool = False) 
                     body["symbol"] = contract
                     if ref:
                         body["reference"] = ref
+                    # The optimizer below runs for minutes; give the connection back meanwhile.
+                    dbw.rollback()
                     review = None
                     try:
                         result = run_bias_optimize(body, should_stop=_cancel.is_set)

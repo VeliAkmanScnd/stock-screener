@@ -354,9 +354,14 @@ def _migrate_db() -> None:
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 PINE_DIR.mkdir(parents=True, exist_ok=True)
 
+# SQLite connections are cheap. Each request holds one for its whole life, and
+# scans/tester jobs run next to the pollers, so the stock 5+10 pool ran dry.
 engine = create_engine(
     f"sqlite:///{DB_PATH}",
     connect_args={"check_same_thread": False, "timeout": 30},
+    pool_size=20,
+    max_overflow=40,
+    pool_timeout=60,
 )
 
 

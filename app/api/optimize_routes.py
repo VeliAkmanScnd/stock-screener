@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.auth_deps import get_current_user
+from app.api.auth_deps import get_current_user, get_current_user_light
 from app.database import OptimizePreset, User, get_db
 from app.services.alarm_service import list_viop_pay_contracts
 from app.services.fx_data import list_fx_tester_contracts
@@ -97,7 +97,7 @@ def _owned_preset(db: Session, preset_id: int, user: User) -> OptimizePreset:
 
 
 @router.get("/contracts")
-def optimize_contracts(_user: User = Depends(get_current_user)):
+def optimize_contracts(_user: User = Depends(get_current_user_light)):
     viop = [{**row, "market": "viop", "tv_symbol": row.get("contract", "")} for row in list_viop_pay_contracts()]
     fx = list_fx_tester_contracts()
     rows = viop + fx
@@ -116,14 +116,14 @@ class OptimizePlanBody(OptimizeBody):
 
 
 @router.post("/plan")
-def optimize_plan(body: OptimizePlanBody, _user: User = Depends(get_current_user)):
+def optimize_plan(body: OptimizePlanBody, _user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import describe_search_plan
 
     return describe_search_plan(body.model_dump())
 
 
 @router.post("/bias")
-def start_bias_optimize(body: OptimizeBody, _user: User = Depends(get_current_user)):
+def start_bias_optimize(body: OptimizeBody, _user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import start_optimize_job
     from app.services.borsapy_client import is_borsapy_available
 
@@ -141,7 +141,7 @@ def start_bias_optimize(body: OptimizeBody, _user: User = Depends(get_current_us
 
 
 @router.get("/jobs/{job_id}")
-def optimize_job(job_id: str, _user: User = Depends(get_current_user)):
+def optimize_job(job_id: str, _user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import get_optimize_job
 
     job = get_optimize_job(job_id)
@@ -151,7 +151,7 @@ def optimize_job(job_id: str, _user: User = Depends(get_current_user)):
 
 
 @router.post("/chart")
-def bias_chart(body: ChartBody, _user: User = Depends(get_current_user)):
+def bias_chart(body: ChartBody, _user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import chart_bias_combo
 
     try:
@@ -163,7 +163,7 @@ def bias_chart(body: ChartBody, _user: User = Depends(get_current_user)):
 
 
 @router.post("/jobs/{job_id}/stop")
-def stop_bias_optimize(job_id: str, _user: User = Depends(get_current_user)):
+def stop_bias_optimize(job_id: str, _user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import cancel_optimize_job
 
     job = cancel_optimize_job(job_id)
@@ -276,7 +276,7 @@ def put_optimize_review_settings(
 
 
 @router.post("/review/start")
-def start_optimize_review(body: ReviewSettingsBody | None = None, _user: User = Depends(get_current_user)):
+def start_optimize_review(body: ReviewSettingsBody | None = None, _user: User = Depends(get_current_user_light)):
     from app.services.borsapy_client import is_borsapy_available
     from app.services.optimize_review import start_review
 
@@ -293,7 +293,7 @@ def start_optimize_review(body: ReviewSettingsBody | None = None, _user: User = 
 
 
 @router.post("/review/stop")
-def stop_optimize_review(_user: User = Depends(get_current_user)):
+def stop_optimize_review(_user: User = Depends(get_current_user_light)):
     from app.services.optimize_review import cancel_review
 
     return cancel_review()
