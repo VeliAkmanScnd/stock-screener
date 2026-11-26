@@ -714,7 +714,15 @@
             </label>
             <label class="field">
               <span>Başarı %</span>
-              <input type="number" id="alarmSuccessPct" min="0" max="100" step="0.1" placeholder="Örn: 72 — boşsa N/A" />
+              <input type="number" id="alarmSuccessPct" min="0" max="100" step="0.1" inputmode="decimal" placeholder="Örn: 72 — boşsa N/A" />
+            </label>
+            <label class="field">
+              <span>İşlem sayısı</span>
+              <input type="number" id="alarmTradeCount" min="0" step="1" inputmode="numeric" placeholder="Örn: 48 — boşsa N/A" />
+            </label>
+            <label class="field">
+              <span>R/R</span>
+              <input type="number" id="alarmRr" min="0" step="0.1" inputmode="decimal" placeholder="Örn: 1.8 — boşsa N/A" />
             </label>
             <label class="field">
               <span>Başlangıç saati</span>
@@ -725,7 +733,7 @@
               <input type="number" id="alarmEndHour" min="0" max="23" value="18" />
             </label>
           </div>
-          <p class="hint">Başarı %: kendi test sonucunu elle gir. Telegram/e-postada gösterilir; boş bırakırsan N/A gider.</p>
+          <p class="hint">Başarı %, işlem sayısı ve R/R: kendi test sonucunu elle gir. Telegram/e-postada gösterilir; boş bırakırsan N/A gider.</p>
           <p class="hint" id="alarmSlotHint">Tarama, bar kapanışından 1 dk sonra (10:00 → 10:01).</p>
           <div class="field" id="alarmWeekdaysWrap">
             <span>Günler</span>
@@ -795,13 +803,15 @@
                 <th>Ad</th>
                 <th>Periyot</th>
                 <th>Başarı</th>
+                <th>İşlem</th>
+                <th>R/R</th>
                 <th>Kontrat</th>
                 <th>Son / sonraki</th>
                 <th></th>
               </tr>
             </thead>
             <tbody id="alarmListBody">
-              <tr class="empty"><td colspan="6">Henüz alarm yok.</td></tr>
+              <tr class="empty"><td colspan="8">Henüz alarm yok.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1451,7 +1461,7 @@
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
   <script src="/static/js/help.js?v=2"></script>
-  <script src="/static/js/alarm.js?v=6"></script>
+  <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>
 </body>
 </html>

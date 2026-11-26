@@ -14,6 +14,8 @@ def test_alarm_export_flattens_settings_and_pine_params():
             "pine_input_overrides": {"ha_len": 70, "ha_len2": 91},
             "contracts": ["AEFES1!", "AKBNK1!"],
             "success_pct": 72,
+            "trade_count": 48,
+            "rr": 1.8,
             "timeframe": "15m",
             "hour": 9,
             "minute": 1,
@@ -53,7 +55,8 @@ def test_alarm_export_flattens_settings_and_pine_params():
         },
     ]
     headers, rows = alarm_export_table(alarms, {7: "Market Bias"})
-    assert headers.index("kontratlar") < headers.index("% başarı") < headers.index("periyot")
+    assert headers.index("kontratlar") < headers.index("% başarı") < headers.index("işlem sayısı")
+    assert headers.index("işlem sayısı") < headers.index("r/r") < headers.index("periyot")
     assert headers.index("param_ha_len") < headers.index("param_ha_len2") < headers.index("param_osc_len")
     assert "param_ha_len" in headers
     assert "param_osc_len" in headers
@@ -66,7 +69,11 @@ def test_alarm_export_flattens_settings_and_pine_params():
     assert first["kontratlar"] == "AEFES1!,AKBNK1!"
     assert first["kontrat_sayisi"] == 2
     assert first["% başarı"] == "72%"
+    assert first["işlem sayısı"] == "48"
+    assert first["r/r"] == "1.8"
     assert second["% başarı"] == ""
+    assert second["işlem sayısı"] == ""
+    assert second["r/r"] == ""
     assert first["param_ha_len"] == 70
     assert first["param_osc_len"] == ""
     blob = build_alarms_xlsx(headers, rows)

@@ -514,6 +514,8 @@ def _execute_scheduled_scan(
         alarm_success = {
             "include_success_pct": True,
             "success_pct": config.get("success_pct"),
+            "trade_count": config.get("trade_count"),
+            "rr": config.get("rr"),
         } if is_alarm_config(config) else {}
         from app.services.signal_dedupe import _direction, _price_key
 
@@ -654,9 +656,15 @@ def _execute_scheduled_scan(
                 )
                 body = f"Tarama: {sched.name}\nEşleşme: {match_count}\n"
                 if alarm_success:
-                    from app.services.alarm_service import format_success_pct_label
+                    from app.services.alarm_service import (
+                        format_rr_label,
+                        format_success_pct_label,
+                        format_trade_count_label,
+                    )
 
                     body += f"Başarı: {format_success_pct_label(alarm_success.get('success_pct'))}\n"
+                    body += f"İşlem: {format_trade_count_label(alarm_success.get('trade_count'))}\n"
+                    body += f"R/R: {format_rr_label(alarm_success.get('rr'))}\n"
                 if cards:
                     body += "\n" + "\n\n".join(cards) + "\n"
                 body += "\nTradingView sembol listesi ekte (.txt).\n"

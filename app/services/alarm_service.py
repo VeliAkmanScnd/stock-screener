@@ -24,6 +24,8 @@ _ALARM_EXPORT_BASE = (
     ("pine_name", "pine"),
     ("contracts", "kontratlar"),
     ("success_pct", "% başarı"),
+    ("trade_count", "işlem sayısı"),
+    ("rr", "r/r"),
     ("timeframe", "periyot"),
     ("hour", "baslangic_saat"),
     ("minute", "dakika"),
@@ -127,6 +129,60 @@ def format_success_pct_label(raw: Any) -> str:
     return f"{value:g}%"
 
 
+def normalize_trade_count(raw: Any) -> int | None:
+    """Manual backtest trade count; None when blank / invalid."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip().replace(",", ".")
+        if not text:
+            return None
+        raw = text
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if value != value:  # NaN
+        return None
+    return int(max(0, min(1_000_000, round(value))))
+
+
+def format_trade_count_label(raw: Any) -> str:
+    """Telegram/email display: '48' or 'N/A'."""
+    value = normalize_trade_count(raw)
+    if value is None:
+        return "N/A"
+    return str(value)
+
+
+def normalize_rr(raw: Any) -> float | None:
+    """Manual risk/reward; None when blank / invalid."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip().replace(",", ".")
+        if not text:
+            return None
+        raw = text
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if value != value:  # NaN
+        return None
+    return round(max(0.0, min(1000.0, value)), 2)
+
+
+def format_rr_label(raw: Any) -> str:
+    """Telegram/email display: '1.8' or 'N/A'."""
+    value = normalize_rr(raw)
+    if value is None:
+        return "N/A"
+    if value == int(value):
+        return str(int(value))
+    return f"{value:g}"
+
+
 def parse_contracts(raw: str | list[str] | None) -> list[str]:
     if isinstance(raw, list):
         parts = raw
@@ -156,6 +212,8 @@ def build_scan_config(
     telegram_to: str | None = None,
     telegram_bot_token: str | None = None,
     success_pct: Any = None,
+    trade_count: Any = None,
+    rr: Any = None,
 ) -> dict[str, Any]:
     tf = (timeframe or "15m").strip().lower()
     if tf not in ALARM_TIMEFRAMES:
@@ -173,6 +231,8 @@ def build_scan_config(
         "require_pine_al": True,
         "pine_input_overrides": dict(pine_input_overrides or {}),
         "success_pct": normalize_success_pct(success_pct),
+        "trade_count": normalize_trade_count(trade_count),
+        "rr": normalize_rr(rr),
         "max_symbols": max(len(symbols), 1),
         "notify_telegram": True,
         "telegram_to": telegram_to,
@@ -190,6 +250,8 @@ def alarm_view(row_dict: dict[str, Any]) -> dict[str, Any]:
         "pine_script_id": cfg.get("pine_script_id"),
         "pine_input_overrides": cfg.get("pine_input_overrides") or {},
         "success_pct": normalize_success_pct(cfg.get("success_pct")),
+        "trade_count": normalize_trade_count(cfg.get("trade_count")),
+        "rr": normalize_rr(cfg.get("rr")),
         "contracts": contracts,
         "timeframe": cfg.get("timeframe") or row_dict.get("schedule_type") or "15m",
         "hour": row_dict.get("hour"),
@@ -278,6 +340,16 @@ def alarm_export_table(
             "success_pct": (
                 format_success_pct_label(row.get("success_pct"))
                 if row.get("success_pct") is not None and str(row.get("success_pct")).strip() != ""
+                else ""
+            ),
+            "trade_count": (
+                format_trade_count_label(row.get("trade_count"))
+                if row.get("trade_count") is not None and str(row.get("trade_count")).strip() != ""
+                else ""
+            ),
+            "rr": (
+                format_rr_label(row.get("rr"))
+                if row.get("rr") is not None and str(row.get("rr")).strip() != ""
                 else ""
             ),
             "timeframe": row.get("timeframe"),

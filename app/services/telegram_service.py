@@ -292,6 +292,8 @@ def format_signal_telegram_card(
     signals: dict | None = None,
     success_pct: float | str | None = None,
     include_success_pct: bool = False,
+    trade_count: float | str | None = None,
+    rr: float | str | None = None,
 ) -> str:
     yon = "SAT" if str(direction).strip().upper() == "SAT" else "AL"
     giris = _signal_level(signals, "fib_entry")
@@ -330,9 +332,15 @@ def format_signal_telegram_card(
     if scan:
         lines.append(f"Tarama\t: {scan}")
     if include_success_pct:
-        from app.services.alarm_service import format_success_pct_label
+        from app.services.alarm_service import (
+            format_rr_label,
+            format_success_pct_label,
+            format_trade_count_label,
+        )
 
         lines.append(f"Başarı\t: {format_success_pct_label(success_pct)}")
+        lines.append(f"İşlem\t: {format_trade_count_label(trade_count)}")
+        lines.append(f"R/R\t: {format_rr_label(rr)}")
     if bar_label:
         lines.append(f"Bar\t\t: {bar_label}")
     lines.append(f"Fiyat\t: {_tr_price(price, digits)}")
@@ -360,6 +368,8 @@ def _signal_cards(
     scan_name: str | None = None,
     success_pct: float | str | None = None,
     include_success_pct: bool = False,
+    trade_count: float | str | None = None,
+    rr: float | str | None = None,
 ) -> list[str]:
     cards: list[str] = []
     for row in results or []:
@@ -389,6 +399,8 @@ def _signal_cards(
                 signals=signals,
                 success_pct=success_pct,
                 include_success_pct=include_success_pct,
+                trade_count=trade_count,
+                rr=rr,
             )
         )
     return cards
@@ -403,6 +415,8 @@ def format_signal_cards(
     scan_name: str | None = None,
     success_pct: float | str | None = None,
     include_success_pct: bool = False,
+    trade_count: float | str | None = None,
+    rr: float | str | None = None,
 ) -> list[str]:
     """Same card text for Telegram and email."""
     market = _card_market(universe, custom_source_universe, results)
@@ -415,6 +429,8 @@ def format_signal_cards(
         scan_name=scan_name,
         success_pct=success_pct,
         include_success_pct=include_success_pct,
+        trade_count=trade_count,
+        rr=rr,
     )
 
 
@@ -491,6 +507,8 @@ def send_telegram_scan_result(
     bot_token: str | None = None,
     success_pct: float | str | None = None,
     include_success_pct: bool = False,
+    trade_count: float | str | None = None,
+    rr: float | str | None = None,
 ) -> int:
     """One Telegram card per match; no file, no title. Skip if empty."""
     bot_token, extra_chat_ids = merge_telegram_credentials(bot_token, extra_chat_ids)
@@ -505,6 +523,8 @@ def send_telegram_scan_result(
         scan_name=name,
         success_pct=success_pct,
         include_success_pct=include_success_pct,
+        trade_count=trade_count,
+        rr=rr,
     )
     if not cards:
         if results or match_count > 0:

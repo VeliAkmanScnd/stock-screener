@@ -50,6 +50,8 @@ class AlarmBody(BaseModel):
     contracts: list[str] = Field(min_length=1)
     timeframe: str = "15m"
     success_pct: float | str | None = None
+    trade_count: float | str | None = None
+    rr: float | str | None = None
     hour: int = Field(default=9, ge=0, le=23)
     minute: int = Field(default=1, ge=0, le=59)
     end_hour: int = Field(default=18, ge=0, le=23)
@@ -67,6 +69,8 @@ class AlarmPatch(BaseModel):
     contracts: list[str] | None = None
     timeframe: str | None = None
     success_pct: float | str | None = None
+    trade_count: float | str | None = None
+    rr: float | str | None = None
     hour: int | None = Field(default=None, ge=0, le=23)
     minute: int | None = Field(default=None, ge=0, le=59)
     end_hour: int | None = Field(default=None, ge=0, le=23)
@@ -182,6 +186,8 @@ def create_alarm(
         telegram_to=body.telegram_to,
         telegram_bot_token=(body.telegram_bot_token or "").strip() or None,
         success_pct=body.success_pct,
+        trade_count=body.trade_count,
+        rr=body.rr,
     )
     row = ScheduledScan(
         user_id=user.id,
@@ -257,6 +263,10 @@ def update_alarm(
     success_pct = (
         body.success_pct if "success_pct" in body.model_fields_set else cfg.get("success_pct")
     )
+    trade_count = (
+        body.trade_count if "trade_count" in body.model_fields_set else cfg.get("trade_count")
+    )
+    rr = body.rr if "rr" in body.model_fields_set else cfg.get("rr")
     row.schedule_type = tf
     weekdays = _weekdays(
         body.weekdays if body.weekdays is not None else _row_weekdays(row)
@@ -271,6 +281,8 @@ def update_alarm(
             telegram_to=row.telegram_to,
             telegram_bot_token=row.telegram_bot_token,
             success_pct=success_pct,
+            trade_count=trade_count,
+            rr=rr,
         )
     )
     db.commit()

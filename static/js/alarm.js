@@ -199,6 +199,10 @@ function resetAlarmForm() {
   document.querySelector("#alarmPine").value = "";
   document.querySelector("#alarmTimeframe").value = "15m";
   document.querySelector("#alarmSuccessPct").value = "";
+  const tcReset = document.querySelector("#alarmTradeCount");
+  if (tcReset) tcReset.value = "";
+  const rrReset = document.querySelector("#alarmRr");
+  if (rrReset) rrReset.value = "";
   document.querySelector("#alarmStartHour").value = "9";
   document.querySelector("#alarmEndHour").value = "18";
   document.querySelector("#alarmTelegram").value = "";
@@ -214,29 +218,69 @@ function resetAlarmForm() {
   alarmStatus("Yeni alarm.");
 }
 
-function readyForNextAlarm(savedName, savedSuccessPct) {
+function readyForNextAlarm(savedName, saved) {
   alarmEditingId = null;
   document.querySelector("#alarmId").value = "";
   document.querySelector("#alarmName").value = "";
   const spEl = document.querySelector("#alarmSuccessPct");
   if (spEl) spEl.value = "";
+  const tcEl = document.querySelector("#alarmTradeCount");
+  if (tcEl) tcEl.value = "";
+  const rrEl = document.querySelector("#alarmRr");
+  if (rrEl) rrEl.value = "";
   const filter = document.querySelector("#alarmContractFilter");
   if (filter) filter.value = "";
   renderAlarmContracts([]);
   setAlarmSaveMode(false);
-  const spBit = ` · Başarı ${formatAlarmSuccessPct(savedSuccessPct)}`;
+  const stats = saved && typeof saved === "object" ? saved : { success_pct: saved };
+  const spBit = ` · Başarı ${formatAlarmSuccessPct(stats.success_pct)} · İşlem ${formatAlarmTradeCount(stats.trade_count)} · R/R ${formatAlarmRr(stats.rr)}`;
   alarmStatus(
     `Kaydedildi: ${savedName}${spBit}. Ad ve pay seçip tekrar Kaydet — alarm sayısı sınırsız.`,
     "ok"
   );
 }
 
-function alarmSuccessPctValue() {
-  const raw = (document.querySelector("#alarmSuccessPct")?.value || "").trim();
+function alarmOptionalNumber(selector, { integer = false, max = null } = {}) {
+  const raw = (document.querySelector(selector)?.value || "").trim();
   if (!raw) return null;
   const n = parseFloat(raw.replace(",", "."));
   if (!Number.isFinite(n)) return null;
-  return Math.max(0, Math.min(100, n));
+  const clamped = Math.max(0, max == null ? n : Math.min(max, n));
+  return integer ? Math.round(clamped) : Math.round(clamped * 100) / 100;
+}
+
+function alarmSuccessPctValue() {
+  return alarmOptionalNumber("#alarmSuccessPct", { max: 100 });
+}
+
+function alarmTradeCountValue() {
+  return alarmOptionalNumber("#alarmTradeCount", { integer: true, max: 1000000 });
+}
+
+function alarmRrValue() {
+  return alarmOptionalNumber("#alarmRr", { max: 1000 });
+}
+
+function formatAlarmBlankNumber(value, { integer = false } = {}) {
+  if (value === null || value === undefined || value === "") return "N/A";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "N/A";
+  if (integer) return String(Math.round(n));
+  return Number.isInteger(n) ? String(n) : String(n);
+}
+
+function formatAlarmTradeCount(value) {
+  return formatAlarmBlankNumber(value, { integer: true });
+}
+
+function formatAlarmRr(value) {
+  return formatAlarmBlankNumber(value);
+}
+
+function alarmFieldText(value, integer) {
+  if (value === null || value === undefined || value === "" || Number.isNaN(Number(value))) return "";
+  const n = Number(value);
+  return integer ? String(Math.round(n)) : String(n);
 }
 
 function formatAlarmSuccessPct(value) {
@@ -256,6 +300,8 @@ function collectAlarmBody() {
     contracts,
     timeframe: document.querySelector("#alarmTimeframe").value,
     success_pct: alarmSuccessPctValue(),
+    trade_count: alarmTradeCountValue(),
+    rr: alarmRrValue(),
     hour: parseInt(document.querySelector("#alarmStartHour").value, 10),
     minute: 1,
     end_hour: parseInt(document.querySelector("#alarmEndHour").value, 10),
@@ -274,13 +320,11 @@ async function fillAlarmForm(row) {
   document.querySelector("#alarmPine").value = row.pine_script_id || "";
   document.querySelector("#alarmTimeframe").value = row.timeframe || "15m";
   const spEl = document.querySelector("#alarmSuccessPct");
-  if (spEl) {
-    const sp = row.success_pct;
-    spEl.value =
-      sp === null || sp === undefined || sp === "" || Number.isNaN(Number(sp))
-        ? ""
-        : String(Number(sp));
-  }
+  if (spEl) spEl.value = alarmFieldText(row.success_pct, false);
+  const tcEl = document.querySelector("#alarmTradeCount");
+  if (tcEl) tcEl.value = alarmFieldText(row.trade_count, true);
+  const rrEl = document.querySelector("#alarmRr");
+  if (rrEl) rrEl.value = alarmFieldText(row.rr, false);
   document.querySelector("#alarmStartHour").value = row.hour ?? 9;
   document.querySelector("#alarmEndHour").value = row.end_hour ?? 18;
   document.querySelector("#alarmTelegram").value = row.telegram_to || "";
@@ -290,8 +334,9 @@ async function fillAlarmForm(row) {
   await loadAlarmPineParams(row.pine_script_id, row.pine_input_overrides || {});
   renderAlarmContracts(row.contracts || []);
   setAlarmSaveMode(true);
-  const spLabel = formatAlarmSuccessPct(row.success_pct);
-  alarmStatus(`Düzenleniyor: ${row.name} · Başarı ${spLabel}`);
+  alarmStatus(
+    `Düzenleniyor: ${row.name} · Başarı ${formatAlarmSuccessPct(row.success_pct)} · İşlem ${formatAlarmTradeCount(row.trade_count)} · R/R ${formatAlarmRr(row.rr)}`
+  );
 }
 
 function tfLabel(tf) {
@@ -356,7 +401,7 @@ async function loadAlarmList() {
     }
     if (exportBtn) exportBtn.disabled = !rows.length;
     if (!rows.length) {
-      body.innerHTML = '<tr class="empty"><td colspan="6">Henüz alarm yok.</td></tr>';
+      body.innerHTML = '<tr class="empty"><td colspan="8">Henüz alarm yok.</td></tr>';
       return;
     }
     body.innerHTML = rows
@@ -372,6 +417,8 @@ async function loadAlarmList() {
           <td><strong>${alarmEsc(r.name)}</strong>${r.enabled ? "" : ' <span class="hint">kapalı</span>'}</td>
           <td>${alarmEsc(tfLabel(r.timeframe))}</td>
           <td>${alarmEsc(formatAlarmSuccessPct(r.success_pct))}</td>
+          <td>${alarmEsc(formatAlarmTradeCount(r.trade_count))}</td>
+          <td>${alarmEsc(formatAlarmRr(r.rr))}</td>
           <td>${alarmEsc(names)}${extra} <span class="hint">(${n})</span></td>
           <td>${alarmEsc(last)}<br><span class="hint">${alarmEsc(next)}</span></td>
           <td class="scheduled-actions">
@@ -393,7 +440,7 @@ async function loadAlarmList() {
     });
   } catch (err) {
     if (exportBtn) exportBtn.disabled = true;
-    body.innerHTML = `<tr class="empty"><td colspan="6">${alarmEsc(err.message)}</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="8">${alarmEsc(err.message)}</td></tr>`;
   }
 }
 
@@ -471,7 +518,7 @@ async function saveAlarm(e) {
       return;
     }
     await loadAlarmList();
-    readyForNextAlarm(data.name || body.name, data.success_pct);
+    readyForNextAlarm(data.name || body.name, data);
   } catch (err) {
     alarmStatus(err.message, "error");
   }
