@@ -23,6 +23,7 @@ from app.services.schedule_helpers import (
 )
 from app.services.scheduler_lock import acquire_scheduler_lock, release_scheduler_lock
 from app.services.schedule_runner import run_scheduled_scan
+from app.services.viop_perf import run_viop_perf_update
 from app.services.track_runner import (
     run_track_archive,
     run_track_price_update,
@@ -33,6 +34,7 @@ _scheduler: BackgroundScheduler | None = None
 JOB_PREFIX = "scheduled_scan_"
 TRACK_PRICE_JOB = "track_price_update"
 TRACK_WEEKEND_JOB = "track_weekend_expire"
+VIOP_PERF_JOB = "viop_perf_update"
 TRACK_ARCHIVE_JOB = "track_archive_expired"
 SCHEDULE_SYNC_JOB = "scheduled_scan_sync"
 NASDAQ_LIQUID_JOB = "nasdaq_liquid_refresh"
@@ -423,6 +425,21 @@ def register_track_jobs() -> None:
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+    # Performans VIOP: hourly, Mon-Fri 09:00-19:00 Istanbul only (market closed after).
+    _scheduler.add_job(
+        run_viop_perf_update,
+        trigger=CronTrigger(
+            hour="9-19",
+            minute=0,
+            day_of_week="mon-fri",
+            timezone=ZoneInfo("Europe/Istanbul"),
+        ),
+        id=VIOP_PERF_JOB,
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=900,
     )
     _scheduler.add_job(
         run_track_weekend_expire,

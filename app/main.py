@@ -18,6 +18,7 @@ from app.api.dashboard_routes import router as dashboard_router
 from app.api.alarm_routes import router as alarm_router
 from app.api.optimize_routes import router as optimize_router
 from app.api.track_routes import router as track_router
+from app.api.viop_perf_routes import router as viop_perf_router
 from app.api.routes import router
 from app.config import BASE_DIR
 from app.database import get_db
@@ -69,6 +70,7 @@ app.include_router(admin_router)
 app.include_router(schedule_router)
 app.include_router(dashboard_router)
 app.include_router(track_router)
+app.include_router(viop_perf_router)
 app.include_router(alarm_router)
 app.include_router(optimize_router)
 app.include_router(help_router)

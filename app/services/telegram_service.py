@@ -279,6 +279,27 @@ def _bar_label_from_signals(signals: dict | None, timeframe: str | None = None) 
     return format_bar_label(raw, timeframe)
 
 
+def compute_signal_levels(
+    price: float,
+    direction: str,
+    signals: dict | None = None,
+) -> tuple[float | None, float, float]:
+    """(giriş, kâr al, stop) exactly as the Telegram card shows them.
+
+    Giriş is only set when the engine supplied fib levels; otherwise TP/SL fall
+    back to fixed percentages around ``price``.
+    """
+    yon = "SAT" if str(direction).strip().upper() == "SAT" else "AL"
+    giris = _signal_level(signals, "fib_entry")
+    fib_tp = _signal_level(signals, "fib_target")
+    fib_sl = _signal_level(signals, "fib_stop")
+    if giris is not None and fib_tp is not None and fib_sl is not None:
+        return giris, fib_tp, fib_sl
+    if yon == "AL":
+        return giris, price * (1 + _VIOP_TP_PCT), price * (1 - _VIOP_SL_PCT)
+    return giris, price * (1 - _VIOP_TP_PCT), price * (1 + _VIOP_SL_PCT)
+
+
 def format_signal_telegram_card(
     symbol: str,
     price: float,
@@ -296,18 +317,7 @@ def format_signal_telegram_card(
     rr: float | str | None = None,
 ) -> str:
     yon = "SAT" if str(direction).strip().upper() == "SAT" else "AL"
-    giris = _signal_level(signals, "fib_entry")
-    fib_tp = _signal_level(signals, "fib_target")
-    fib_sl = _signal_level(signals, "fib_stop")
-    if giris is not None and fib_tp is not None and fib_sl is not None:
-        tp = fib_tp
-        sl = fib_sl
-    elif yon == "AL":
-        tp = price * (1 + _VIOP_TP_PCT)
-        sl = price * (1 - _VIOP_SL_PCT)
-    else:
-        tp = price * (1 - _VIOP_TP_PCT)
-        sl = price * (1 + _VIOP_SL_PCT)
+    giris, tp, sl = compute_signal_levels(price, yon, signals)
     if market == "bist":
         contract = clean_bist_symbol(symbol)
         if contract.startswith("BIST:"):

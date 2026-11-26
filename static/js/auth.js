@@ -125,6 +125,7 @@ function switchAppTab(tab) {
   const dash = qs("#dashPanel");
   const scan = qs("#scanPanel");
   const perf = qs("#perfPanel");
+  const perfViop = qs("#perfViopPanel");
   const help = qs("#helpPanel");
   const admin = qs("#adminPanel");
   const viop = qs("#viopPanel");
@@ -134,6 +135,7 @@ function switchAppTab(tab) {
   const tabDash = qs("#tabDash");
   const tabScan = qs("#tabScan");
   const tabPerf = qs("#tabPerf");
+  const tabPerfViop = qs("#tabPerfViop");
   const tabHelp = qs("#tabHelp");
   const tabAdmin = qs("#tabAdmin");
   const tabViop = qs("#tabViop");
@@ -143,15 +145,18 @@ function switchAppTab(tab) {
   const isDash = tab === "dash";
   const isAdmin = tab === "admin";
   const isPerf = tab === "perf";
+  const isPerfViop = tab === "perf-viop";
   const isHelp = tab === "help";
   const isViop = tab === "viop";
   const isHisse = tab === "hisse";
   const isAlarm = tab === "alarm";
   const isOpt = tab === "opt";
-  const hideScan = isAdmin || isPerf || isHelp || isViop || isHisse || isDash || isAlarm || isOpt;
+  const hideScan =
+    isAdmin || isPerf || isPerfViop || isHelp || isViop || isHisse || isDash || isAlarm || isOpt;
   if (dash) dash.classList.toggle("hidden", !isDash);
   if (scan) scan.classList.toggle("hidden", hideScan);
   if (perf) perf.classList.toggle("hidden", !isPerf);
+  if (perfViop) perfViop.classList.toggle("hidden", !isPerfViop);
   if (help) help.classList.toggle("hidden", !isHelp);
   if (viop) viop.classList.toggle("hidden", !isViop);
   if (hisse) hisse.classList.toggle("hidden", !isHisse);
@@ -161,6 +166,7 @@ function switchAppTab(tab) {
   if (tabDash) tabDash.classList.toggle("active", isDash);
   if (tabScan) tabScan.classList.toggle("active", tab === "scan");
   if (tabPerf) tabPerf.classList.toggle("active", isPerf);
+  if (tabPerfViop) tabPerfViop.classList.toggle("active", isPerfViop);
   if (tabHelp) tabHelp.classList.toggle("active", isHelp);
   if (tabViop) tabViop.classList.toggle("active", isViop);
   if (tabHisse) tabHisse.classList.toggle("active", isHisse);
@@ -173,6 +179,7 @@ function switchAppTab(tab) {
     if (typeof onTrackTabShown === "function") onTrackTabShown();
     if (typeof onPerfTabShown === "function") onPerfTabShown();
   }
+  if (isPerfViop && typeof onPerfViopTabShown === "function") onPerfViopTabShown();
   if (isHelp && typeof onHelpTabShown === "function") onHelpTabShown();
   if (isViop || isHisse) loadCalcFrame(tab);
   if (isAlarm && typeof onAlarmTabShown === "function") onAlarmTabShown();
@@ -275,6 +282,7 @@ function initAuth() {
   qs("#tabViop")?.addEventListener("click", () => switchAppTab("viop"));
   qs("#tabHisse")?.addEventListener("click", () => switchAppTab("hisse"));
   qs("#tabPerf")?.addEventListener("click", () => switchAppTab("perf"));
+  qs("#tabPerfViop")?.addEventListener("click", () => switchAppTab("perf-viop"));
   qs("#tabHelp")?.addEventListener("click", () => switchAppTab("help"));
   qs("#tabAdmin")?.addEventListener("click", () => switchAppTab("admin"));
   qs("#adminCreateUserForm")?.addEventListener("submit", createAdminUser);

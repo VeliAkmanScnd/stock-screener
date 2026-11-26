@@ -431,6 +431,32 @@ def run_scheduled_scan(
     _kick_worker()
 
 
+def _track_viop_signals(
+    sched,
+    config: dict,
+    results: list[dict],
+    *,
+    universe: str,
+    timeframe: str,
+) -> None:
+    """Add VIOP signals that just went out on Telegram to the Performans VIOP table."""
+    try:
+        from app.services.viop_perf import record_viop_signals
+
+        record_viop_signals(
+            scheduled_scan_id=int(sched.id),
+            user_id=int(sched.user_id),
+            source_label=str(sched.name or ""),
+            timeframe=timeframe,
+            universe=universe,
+            custom_source_universe=config.get("custom_source_universe"),
+            results=results,
+            success_pct=config.get("success_pct"),
+        )
+    except Exception:
+        logger.exception("VIOP performans kaydı atlandı (schedule %s)", getattr(sched, "id", None))
+
+
 def _save_bar_marks(db: Session, scheduled_id: int, marks: dict[str, str]) -> None:
     """Remember the last closed bar per symbol so the next run can catch up."""
     now = _utc_now_naive()
@@ -573,6 +599,13 @@ def _execute_scheduled_scan(
                 logger.exception("Early telegram failed for %s", symbol)
                 return
             streamed.add(key)
+            _track_viop_signals(
+                sched,
+                config,
+                [item],
+                universe=str(config.get("universe") or ""),
+                timeframe=str(config.get("timeframe") or ""),
+            )
 
         notify_telegram = bool(getattr(sched, "notify_telegram", True))
         # Alarms walk every closed bar since their last run, so a run that missed
@@ -714,6 +747,14 @@ def _execute_scheduled_scan(
                 )
                 telegram_sent_count += int(sent or 0)
                 telegram_sent = telegram_sent_count > 0
+                if sent:
+                    _track_viop_signals(
+                        sched,
+                        config,
+                        pending_results,
+                        universe=str(payload.get("universe") or ""),
+                        timeframe=str(payload.get("timeframe") or ""),
+                    )
                 if match_count > 0 and not telegram_sent:
                     notify_errors.append(
                         "telegram: eşleşme vardı ama mesaj üretilmedi (token/chat id kaydı veya fiyat)"

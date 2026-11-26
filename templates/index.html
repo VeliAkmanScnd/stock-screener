@@ -6,7 +6,7 @@
   <title>TradeLABtr Stock Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=62" />
+  <link rel="stylesheet" href="/static/css/style.css?v=63" />
   <link rel="stylesheet" href="/static/css/auth.css?v=7" />
 </head>
 <body>
@@ -28,6 +28,7 @@
           <button type="button" class="app-tab" id="tabViop">VIOP</button>
           <button type="button" class="app-tab" id="tabHisse">Hisse</button>
           <button type="button" class="app-tab" id="tabPerf">Performans</button>
+          <button type="button" class="app-tab" id="tabPerfViop">Performans VIOP</button>
           <button type="button" class="app-tab" id="tabHelp">Yardım</button>
           <button type="button" class="app-tab" id="tabAdmin" hidden>Kullanıcılar</button>
         </div>
@@ -460,6 +461,53 @@
             </thead>
             <tbody id="resultsBody">
               <tr class="empty"><td colspan="2">Filtreleri seçip taramayı başlatın.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <main class="layout track-panel hidden" id="perfViopPanel">
+      <section class="card">
+        <div class="track-list-head">
+          <div>
+            <h2>Performans VIOP</h2>
+            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir; seans kapandıktan sonra kontrol yapılmaz.</p>
+          </div>
+          <div class="track-list-actions">
+            <button type="button" class="btn secondary btn-sm" id="btnViopPerfReload">Yenile</button>
+            <button type="button" class="btn primary btn-sm" id="btnViopPerfRefresh" title="Açık sinyalleri şimdi kontrol et (yalnızca 09:00–19:00)">Fiyatları güncelle</button>
+          </div>
+        </div>
+        <ul class="viop-perf-legend" id="viopPerfLegend" aria-label="Renk açıklaması">
+          <li><span class="viop-perf-swatch is-good"></span>Yönünde %1+ gitti, stop olmadı <b id="viopPerfCntGood">0</b></li>
+          <li><span class="viop-perf-swatch is-mixed"></span>%1 gitti, sonra stop oldu <b id="viopPerfCntMixed">0</b></li>
+          <li><span class="viop-perf-swatch is-bad"></span>%1 görmeden stop oldu <b id="viopPerfCntBad">0</b></li>
+          <li><span class="viop-perf-swatch"></span>Açık / bekliyor <b id="viopPerfCntOpen">0</b></li>
+        </ul>
+        <p class="auth-status" id="viopPerfStatus"></p>
+        <div class="table-wrap">
+          <table class="viop-perf-table" id="viopPerfTable">
+            <thead>
+              <tr>
+                <th>Tarih</th>
+                <th>Saat</th>
+                <th>Kontrat</th>
+                <th>Yön</th>
+                <th>Başarı</th>
+                <th>Giriş Fiyatı</th>
+                <th>TP</th>
+                <th>SL</th>
+                <th>Güncel Fiyat</th>
+                <th>Max Değişim %</th>
+                <th>Süre</th>
+                <th>%1 Kar</th>
+                <th>Poz Sonucu</th>
+                <th><span class="visually-hidden">Sil</span></th>
+              </tr>
+            </thead>
+            <tbody id="viopPerfBody">
+              <tr class="empty"><td colspan="14">Henüz VIOP sinyali yok.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1455,11 +1503,12 @@
     </div>
   </div>
 
-  <script src="/static/js/auth.js?v=12"></script>
+  <script src="/static/js/auth.js?v=13"></script>
   <script src="/static/js/dash.js?v=15"></script>
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
+  <script src="/static/js/perf_viop.js?v=1"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>

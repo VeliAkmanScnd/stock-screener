@@ -1,0 +1,202 @@
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from app.services import viop_perf
+from app.services.viop_perf import (
+    evaluate_signal,
+    in_check_window,
+    row_outcome,
+    signal_view,
+)
+
+SIGNAL_AT = datetime(2026, 11, 25, 12, 0)
+NOW = datetime(2026, 11, 25, 16, 0)
+
+
+def _frame(rows: list[tuple[str, float, float, float]]) -> pd.DataFrame:
+    """rows: (bar open 'HH:MM', high, low, close) on 25.11.2026, 15m bars."""
+    idx = pd.DatetimeIndex([pd.Timestamp(f"2026-11-25 {t}") for t, *_ in rows])
+    return pd.DataFrame(
+        {
+            "Open": [r[3] for r in rows],
+            "High": [r[1] for r in rows],
+            "Low": [r[2] for r in rows],
+            "Close": [r[3] for r in rows],
+        },
+        index=idx,
+    )
+
+
+def _sell(frame):
+    return evaluate_signal(
+        direction="SAT", entry=100.0, tp=96.0, sl=103.0,
+        signal_at=SIGNAL_AT, frame=frame, now=NOW,
+    )
+
+
+def _buy(frame):
+    return evaluate_signal(
+        direction="AL", entry=100.0, tp=104.0, sl=97.0,
+        signal_at=SIGNAL_AT, frame=frame, now=NOW,
+    )
+
+
+def test_sell_take_profit_is_green():
+    out = _sell(_frame([("12:00", 100.2, 99.5, 99.6), ("12:15", 99.8, 95.9, 96.0)]))
+    assert out["status"] == "tp"
+    assert out["reached_1pct"] is True
+    assert out["max_change_pct"] == -4.1
+    assert out["closed_at"] == datetime(2026, 11, 25, 12, 30)
+
+
+def test_sell_one_percent_then_stop_is_orange():
+    out = _sell(_frame([("12:00", 100.1, 98.9, 99.0), ("12:15", 103.5, 99.0, 103.2)]))
+    assert out["status"] == "sl"
+    assert out["reached_1pct"] is True
+    assert out["max_change_pct"] == -1.1
+    assert row_outcome(out["status"], out["reached_1pct"])["row"] == "mixed"
+
+
+def test_sell_stopped_without_one_percent_is_red():
+    out = _sell(_frame([("12:00", 100.4, 99.6, 100.0), ("12:15", 103.2, 100.0, 103.0)]))
+    assert out["status"] == "sl"
+    assert out["reached_1pct"] is False
+    assert out["max_change_pct"] == -0.4
+    assert row_outcome(out["status"], out["reached_1pct"])["row"] == "bad"
+
+
+def test_bar_touching_stop_does_not_credit_its_own_favorable_move():
+    # Same bar hits the stop and a 2% drop: order unknown, so stop counts first.
+    out = _sell(_frame([("12:00", 103.5, 98.0, 100.0)]))
+    assert out["status"] == "sl"
+    assert out["reached_1pct"] is False
+    assert out["max_change_pct"] == 0.0
+
+
+def test_open_signal_tracks_best_move_and_current_price():
+    out = _sell(_frame([("12:00", 100.3, 98.7, 99.0), ("12:15", 99.5, 98.2, 98.5)]))
+    assert out["status"] == "open"
+    assert out["closed_at"] is None
+    assert out["reached_1pct"] is True
+    assert out["max_change_pct"] == -1.8
+    assert out["current_price"] == 98.5
+
+
+def test_buy_direction_is_positive():
+    out = _buy(_frame([("12:00", 101.5, 99.9, 101.0), ("12:15", 104.2, 101.0, 104.0)]))
+    assert out["status"] == "tp"
+    assert out["max_change_pct"] == 4.2
+    assert out["reached_1pct"] is True
+
+
+def test_buy_never_in_profit_has_zero_max_change():
+    out = _buy(_frame([("12:00", 100.0, 99.0, 99.2), ("12:15", 99.8, 98.0, 98.5)]))
+    assert out["status"] == "open"
+    assert out["max_change_pct"] == 0.0
+    assert out["reached_1pct"] is False
+
+
+def test_bars_before_signal_are_ignored():
+    out = _sell(_frame([("11:45", 110.0, 90.0, 100.0), ("12:00", 100.2, 99.8, 100.0)]))
+    assert out["status"] == "open"
+    assert out["max_change_pct"] == -0.2
+
+
+def test_no_bars_returns_none_or_open():
+    assert _sell(None) is None
+    out = _sell(_frame([("11:00", 101.0, 99.0, 100.0)]))
+    assert out["status"] == "open"
+    assert out["max_change_pct"] == 0.0
+
+
+def test_check_window_is_weekday_0900_to_1900():
+    assert in_check_window(datetime(2026, 11, 26, 9, 0))  # Thursday
+    assert in_check_window(datetime(2026, 11, 26, 19, 0))
+    assert not in_check_window(datetime(2026, 11, 26, 8, 59))
+    assert not in_check_window(datetime(2026, 11, 26, 19, 30))
+    assert not in_check_window(datetime(2026, 11, 28, 12, 0))  # Saturday
+    assert not in_check_window(datetime(2026, 11, 29, 12, 0))  # Sunday
+
+
+def test_update_skips_outside_window_without_touching_anything():
+    out = viop_perf.update_open_signals(now=datetime(2026, 11, 26, 20, 0))
+    assert out == {"skipped": "window", "checked": 0}
+
+
+def test_row_outcome_colours():
+    assert row_outcome("tp", True) == {"row": "good", "one_pct": "good", "result": "good"}
+    assert row_outcome("open", True)["row"] == "good"
+    assert row_outcome("sl", True) == {"row": "mixed", "one_pct": "good", "result": "bad"}
+    assert row_outcome("sl", False) == {"row": "bad", "one_pct": "", "result": ""}
+    assert row_outcome("open", False) == {"row": "", "one_pct": "", "result": ""}
+
+
+def test_record_and_view_round_trip_with_dedupe():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+
+    with tempfile.TemporaryDirectory() as tmp:
+        engine = create_engine(f"sqlite:///{Path(tmp) / 't.db'}")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        original = viop_perf.SessionLocal
+        viop_perf.SessionLocal = Session
+        try:
+            row = {
+                "symbol": "TRALT1!",
+                "price": 38.29,
+                "signals": {
+                    "market_bias_sell": True,
+                    "market_bias_side": "sell",
+                    "fib_entry": 38.29,
+                    "fib_target": 37.32,
+                    "fib_stop": 39.17,
+                    "bar_time": "2026-11-16T10:15:00+03:00",
+                },
+            }
+            kwargs = dict(
+                scheduled_scan_id=5,
+                user_id=1,
+                source_label="TRALT Bias",
+                timeframe="15m",
+                universe="custom",
+                custom_source_universe="viop",
+                results=[row],
+                success_pct=83,
+            )
+            assert viop_perf.record_viop_signals(**kwargs) == 1
+            # Same bar again (catch-up / repeat send) must not add a second row.
+            assert viop_perf.record_viop_signals(**kwargs) == 0
+            # Not a VIOP scan: ignored.
+            assert (
+                viop_perf.record_viop_signals(
+                    **{**kwargs, "universe": "bist", "custom_source_universe": None,
+                       "results": [{**row, "symbol": "THYAO"}]}
+                )
+                == 0
+            )
+            from app.database import ViopSignal
+
+            db = Session()
+            try:
+                sig = db.query(ViopSignal).one()
+                view = signal_view(sig, now=datetime(2026, 11, 16, 15, 0))
+            finally:
+                db.close()
+        finally:
+            viop_perf.SessionLocal = original
+            engine.dispose()
+    assert sig.signal_at == datetime(2026, 11, 16, 10, 30)
+    assert view["contract"] == "TRALT"
+    assert view["direction"] == "SAT"
+    assert (view["date"], view["time"]) == ("16.11.2026", "10:30")
+    assert (view["entry"], view["tp"], view["sl"]) == (38.29, 37.32, 39.17)
+    assert view["success_pct"] == 83
+    assert view["days"] == 1
+    assert view["current"] == 38.29  # open: current price shown
+    assert view["row_class"] == ""

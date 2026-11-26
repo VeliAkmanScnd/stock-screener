@@ -2868,3 +2868,108 @@ dialog::backdrop {
 .opt-chart-bar-down {
   fill: #ef5350;
 }
+
+/* Performans VIOP: same colour language as the desk spreadsheet. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.viop-perf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.viop-perf-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.viop-perf-legend b {
+  color: var(--text);
+}
+
+.viop-perf-swatch {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: transparent;
+}
+
+.viop-perf-swatch.is-good { background: #c6efce; }
+.viop-perf-swatch.is-mixed { background: #f4b183; }
+.viop-perf-swatch.is-bad { background: #ffc7ce; }
+
+.viop-perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.viop-perf-table th,
+.viop-perf-table td {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.viop-perf-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface2);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.viop-perf-table tr.empty td {
+  padding: 2rem;
+  color: var(--muted);
+}
+
+.viop-perf-table tr.is-good td { background: #c6efce; color: #006100; }
+.viop-perf-table tr.is-mixed td { background: #f4b183; color: #5c2a00; }
+.viop-perf-table tr.is-bad td { background: #ffc7ce; color: #9c0006; }
+
+/* The two outcome columns carry colour only, as in the sheet: they do not
+   inherit the row colour, so a stopped row keeps them blank. */
+.viop-perf-table tr td.viop-perf-flag { background: transparent; }
+.viop-perf-table tr td.viop-perf-flag.is-good { background: #c6efce; }
+.viop-perf-table tr td.viop-perf-flag.is-bad { background: #ffc7ce; }
+
+.viop-perf-table tr td.viop-perf-del {
+  padding: 0.2rem 0.35rem;
+  background: transparent;
+}
+
+.viop-perf-del button {
+  font: inherit;
+  line-height: 1;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.viop-perf-del button:hover,
+.viop-perf-del button:focus-visible {
+  color: var(--danger);
+  border-color: var(--danger);
+}

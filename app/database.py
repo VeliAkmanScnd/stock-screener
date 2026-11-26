@@ -113,6 +113,45 @@ class ScanSignalLast(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class ViopSignal(Base):
+    """One VIOP signal that went out on Telegram, tracked for the Performans VIOP tab.
+
+    Times are naive Europe/Istanbul wall-clock. Status: open | tp | sl | expired.
+    """
+
+    __tablename__ = "viop_signals"
+    __table_args__ = (
+        UniqueConstraint(
+            "scheduled_scan_id",
+            "symbol",
+            "direction",
+            "bar_key",
+            name="uq_viop_signal_bar",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    scheduled_scan_id = Column(Integer, nullable=True, index=True)
+    source_label = Column(String(255), nullable=False, default="")
+    symbol = Column(String(32), nullable=False, index=True)
+    direction = Column(String(8), nullable=False, default="AL")
+    timeframe = Column(String(16), nullable=False, default="15m")
+    bar_key = Column(String(40), nullable=False, default="")
+    signal_at = Column(DateTime, nullable=False)
+    success_pct = Column(Float, nullable=True)
+    entry_price = Column(Float, nullable=False)
+    tp_price = Column(Float, nullable=False)
+    sl_price = Column(Float, nullable=False)
+    current_price = Column(Float, nullable=True)
+    max_change_pct = Column(Float, nullable=False, default=0.0)
+    reached_1pct = Column(Boolean, nullable=False, default=False)
+    status = Column(String(16), nullable=False, default="open", index=True)
+    closed_at = Column(DateTime, nullable=True)
+    last_checked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class TrackUserSettings(Base):
     __tablename__ = "track_user_settings"
 

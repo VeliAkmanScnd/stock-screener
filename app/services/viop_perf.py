@@ -1,0 +1,399 @@
+"""Performans VIOP: track every VIOP signal that went out on Telegram.
+
+A signal is recorded when its Telegram card is sent. An hourly job (Istanbul
+09:00-19:00, Mon-Fri) walks the 15m bars since the signal and works out the
+best move in the signal's direction, and whether TP or SL was touched first.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from datetime import datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+from sqlalchemy.exc import IntegrityError
+
+from app.database import SessionLocal, ViopSignal
+from app.services.bar_close import timeframe_seconds
+from app.services.ticker_format import to_viop_continuous_symbol
+
+logger = logging.getLogger(__name__)
+
+ISTANBUL = ZoneInfo("Europe/Istanbul")
+CHECK_TIMEFRAME = "15m"
+# The 15m series covers ~60 days; stop following a signal well before that.
+MAX_OPEN_DAYS = 30
+FIRST_TARGET_PCT = 1.0
+# Checks run 09:00-19:00 Istanbul; a few minutes of slack for the 19:00 job.
+WINDOW_START_MIN = 9 * 60
+WINDOW_END_MIN = 19 * 60 + 5
+
+
+# ---------------------------------------------------------------------------
+# Time window
+# ---------------------------------------------------------------------------
+
+
+def now_istanbul() -> datetime:
+    """Naive Istanbul wall-clock."""
+    return datetime.now(ISTANBUL).replace(tzinfo=None)
+
+
+def in_check_window(now: datetime | None = None) -> bool:
+    """Mon-Fri, 09:00-19:00 Istanbul. No checks once the market is closed."""
+    now = now or now_istanbul()
+    if now.weekday() > 4:
+        return False
+    minute_of_day = now.hour * 60 + now.minute
+    return WINDOW_START_MIN <= minute_of_day <= WINDOW_END_MIN
+
+
+# ---------------------------------------------------------------------------
+# Recording
+# ---------------------------------------------------------------------------
+
+
+def _signal_close_time(signals: dict | None, timeframe: str | None) -> datetime | None:
+    """Close of the signal bar as naive Istanbul time (bar_time is the bar open)."""
+    raw = (signals or {}).get("bar_time") if isinstance(signals, dict) else None
+    if not raw:
+        return None
+    try:
+        ts = pd.Timestamp(raw)
+    except (TypeError, ValueError):
+        return None
+    if ts is pd.NaT:
+        return None
+    if ts.tzinfo is None:
+        ts = ts.tz_localize(ISTANBUL)
+    else:
+        ts = ts.tz_convert(ISTANBUL)
+    close = ts + pd.Timedelta(seconds=timeframe_seconds(timeframe or CHECK_TIMEFRAME))
+    return close.tz_localize(None).to_pydatetime()
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(out) or math.isinf(out):
+        return None
+    return out
+
+
+def record_viop_signals(
+    *,
+    scheduled_scan_id: int | None,
+    user_id: int,
+    source_label: str,
+    timeframe: str | None,
+    universe: str,
+    custom_source_universe: str | None,
+    results: list[dict] | None,
+    success_pct: float | None = None,
+) -> int:
+    """Store the VIOP signals in ``results``. Returns how many rows were added.
+
+    Safe to call twice for the same signal: a bar is stored once per
+    alarm/contract/direction.
+    """
+    from app.services.telegram_service import (
+        _is_viop_scan,
+        _signal_direction,
+        compute_signal_levels,
+    )
+
+    if not results or not _is_viop_scan(universe, custom_source_universe, results):
+        return 0
+
+    tf = (timeframe or CHECK_TIMEFRAME).strip().lower()
+    added = 0
+    db = SessionLocal()
+    try:
+        for row in results:
+            signals = row.get("signals") if isinstance(row.get("signals"), dict) else {}
+            direction = _signal_direction(signals)
+            price = _finite(row.get("price"))
+            symbol = to_viop_continuous_symbol(str(row.get("symbol") or ""))
+            if direction is None or price is None or price <= 0 or not symbol:
+                continue
+            giris, tp, sl = compute_signal_levels(price, direction, signals)
+            entry = giris if giris is not None else price
+            signal_at = _signal_close_time(signals, tf) or now_istanbul().replace(microsecond=0)
+            bar_key = str(signals.get("bar_time") or signal_at.isoformat())[:40]
+            exists = (
+                db.query(ViopSignal.id)
+                .filter(
+                    ViopSignal.scheduled_scan_id == scheduled_scan_id,
+                    ViopSignal.symbol == symbol,
+                    ViopSignal.direction == direction,
+                    ViopSignal.bar_key == bar_key,
+                )
+                .first()
+            )
+            if exists:
+                continue
+            db.add(
+                ViopSignal(
+                    user_id=int(user_id),
+                    scheduled_scan_id=scheduled_scan_id,
+                    source_label=str(source_label or "")[:255],
+                    symbol=symbol,
+                    direction=direction,
+                    timeframe=tf,
+                    bar_key=bar_key,
+                    signal_at=signal_at,
+                    success_pct=_finite(success_pct),
+                    entry_price=float(entry),
+                    tp_price=float(tp),
+                    sl_price=float(sl),
+                    current_price=float(price),
+                    max_change_pct=0.0,
+                    reached_1pct=False,
+                    status="open",
+                )
+            )
+            try:
+                db.commit()
+                added += 1
+            except IntegrityError:
+                db.rollback()
+        return added
+    except Exception:
+        db.rollback()
+        logger.exception("VIOP performans kaydı yazılamadı")
+        return added
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+
+
+def evaluate_signal(
+    *,
+    direction: str,
+    entry: float,
+    tp: float,
+    sl: float,
+    signal_at: datetime,
+    frame: pd.DataFrame | None,
+    timeframe: str = CHECK_TIMEFRAME,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Walk the bars after the signal. Returns field updates, or None without data.
+
+    Max change is the best price move in the signal's direction as a signed %
+    (negative for SAT), 0 if price never moved that way. Inside one bar the
+    order of high and low is unknown, so a bar that touches the stop counts as
+    stopped first: its favorable move is not credited.
+    """
+    if frame is None or len(frame) == 0 or not entry:
+        return None
+    sell = str(direction).strip().upper() == "SAT"
+    step = pd.Timedelta(seconds=timeframe_seconds(timeframe))
+    now = now or now_istanbul()
+
+    bars = frame[frame.index >= pd.Timestamp(signal_at)]
+    out: dict[str, Any] = {
+        "current_price": float(frame["Close"].iloc[-1]),
+        "max_change_pct": 0.0,
+        "reached_1pct": False,
+        "status": "open",
+        "closed_at": None,
+    }
+    if len(bars) == 0:
+        return out
+
+    best = 0.0
+    reached = False
+    for idx, bar in bars.iterrows():
+        high = _finite(bar.get("High"))
+        low = _finite(bar.get("Low"))
+        if high is None or low is None:
+            continue
+        adverse_hit = high >= sl if sell else low <= sl
+        close_at = min((pd.Timestamp(idx) + step).to_pydatetime(), now)
+        if adverse_hit:
+            out["status"] = "sl"
+            out["closed_at"] = close_at
+            break
+        fav_price = low if sell else high
+        change = (fav_price / entry - 1.0) * 100.0
+        best = min(best, change) if sell else max(best, change)
+        if abs(best) >= FIRST_TARGET_PCT:
+            reached = True
+        target_hit = low <= tp if sell else high >= tp
+        if target_hit:
+            out["status"] = "tp"
+            out["closed_at"] = close_at
+            break
+
+    out["max_change_pct"] = round(best, 2)
+    out["reached_1pct"] = reached
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Hourly update
+# ---------------------------------------------------------------------------
+
+
+def update_open_signals(*, now: datetime | None = None, force: bool = False) -> dict[str, Any]:
+    """Refresh every open signal. ``force`` skips the 09:00-19:00 window check."""
+    now = now or now_istanbul()
+    if not force and not in_check_window(now):
+        return {"skipped": "window", "checked": 0}
+
+    stats: dict[str, Any] = {"checked": 0, "closed": 0, "expired": 0, "no_data": 0}
+    db = SessionLocal()
+    try:
+        open_rows = db.query(ViopSignal).filter(ViopSignal.status == "open").all()
+        if not open_rows:
+            return stats
+
+        horizon = now - timedelta(days=MAX_OPEN_DAYS)
+        live: list[ViopSignal] = []
+        for sig in open_rows:
+            if sig.signal_at < horizon:
+                sig.status = "expired"
+                sig.closed_at = now
+                stats["expired"] += 1
+            else:
+                live.append(sig)
+        db.commit()
+        if not live:
+            return stats
+
+        symbols = sorted({s.symbol for s in live})
+        # The download can take a while; do not hold a DB connection meanwhile.
+        db.rollback()
+        from app.services.viop_data import fetch_ohlcv_batch_viop
+
+        frames = fetch_ohlcv_batch_viop(symbols, CHECK_TIMEFRAME)
+
+        for sig in live:
+            frame = frames.get(sig.symbol)
+            result = evaluate_signal(
+                direction=sig.direction,
+                entry=sig.entry_price,
+                tp=sig.tp_price,
+                sl=sig.sl_price,
+                signal_at=sig.signal_at,
+                frame=frame,
+                timeframe=CHECK_TIMEFRAME,
+                now=now,
+            )
+            sig.last_checked_at = now
+            if result is None:
+                stats["no_data"] += 1
+                continue
+            sig.current_price = result["current_price"]
+            sig.max_change_pct = result["max_change_pct"]
+            sig.reached_1pct = bool(result["reached_1pct"])
+            sig.status = result["status"]
+            sig.closed_at = result["closed_at"]
+            stats["checked"] += 1
+            if sig.status != "open":
+                stats["closed"] += 1
+        db.commit()
+        return stats
+    except Exception:
+        db.rollback()
+        logger.exception("VIOP performans güncellemesi başarısız")
+        stats["error"] = True
+        return stats
+    finally:
+        db.close()
+
+
+def run_viop_perf_update() -> None:
+    """Scheduler entry point."""
+    stats = update_open_signals()
+    if stats.get("skipped"):
+        logger.info("VIOP performans: seans dışı, atlandı")
+        return
+    logger.info(
+        "VIOP performans: checked=%s closed=%s expired=%s no_data=%s",
+        stats.get("checked"),
+        stats.get("closed"),
+        stats.get("expired"),
+        stats.get("no_data"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Table view
+# ---------------------------------------------------------------------------
+
+
+def _display_contract(symbol: str) -> str:
+    s = str(symbol or "").upper()
+    return s[:-2] if s.endswith("1!") else s
+
+
+def _round_price(value: float | None) -> float | None:
+    return None if value is None else round(float(value), 2)
+
+
+def row_outcome(status: str, reached_1pct: bool) -> dict[str, str]:
+    """Row/cell colours of the desk table.
+
+    green  : moved 1% in the signal direction and was not stopped
+    orange : moved 1%, then reversed and hit the stop
+    red    : stopped without ever moving 1%
+    """
+    stopped = status == "sl"
+    if reached_1pct and stopped:
+        return {"row": "mixed", "one_pct": "good", "result": "bad"}
+    if reached_1pct:
+        return {"row": "good", "one_pct": "good", "result": "good"}
+    if stopped:
+        return {"row": "bad", "one_pct": "", "result": ""}
+    return {"row": "", "one_pct": "", "result": ""}
+
+
+def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
+    now = now or now_istanbul()
+    end = sig.closed_at or now
+    days = max(1, (end.date() - sig.signal_at.date()).days + 1)
+    outcome = row_outcome(sig.status, bool(sig.reached_1pct))
+    is_open = sig.status == "open"
+    return {
+        "id": sig.id,
+        "date": sig.signal_at.strftime("%d.%m.%Y"),
+        "time": sig.signal_at.strftime("%H:%M"),
+        "contract": _display_contract(sig.symbol),
+        "direction": sig.direction,
+        "success_pct": sig.success_pct,
+        "entry": _round_price(sig.entry_price),
+        "tp": _round_price(sig.tp_price),
+        "sl": _round_price(sig.sl_price),
+        # The desk table leaves this blank once the position is closed.
+        "current": _round_price(sig.current_price) if is_open else None,
+        "max_change_pct": round(float(sig.max_change_pct or 0.0), 2),
+        "days": days,
+        "status": sig.status,
+        "reached_1pct": bool(sig.reached_1pct),
+        "row_class": outcome["row"],
+        "one_pct_class": outcome["one_pct"],
+        "result_class": outcome["result"],
+        "source": sig.source_label,
+        "last_checked": sig.last_checked_at.strftime("%d.%m.%Y %H:%M") if sig.last_checked_at else None,
+    }
+
+
+def summarize(views: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "total": len(views),
+        "open": sum(1 for v in views if v["status"] == "open"),
+        "good": sum(1 for v in views if v["row_class"] == "good"),
+        "mixed": sum(1 for v in views if v["row_class"] == "mixed"),
+        "bad": sum(1 for v in views if v["row_class"] == "bad"),
+    }
