@@ -75,6 +75,7 @@ import {
 } from "@/lib/screener";
 import { RankingSortChips } from "@/components/ranking-sort-chips";
 import { ScreenerPanel } from "@/components/screener-panel";
+import { LotTable } from "@/components/lot-table";
 import {
   ColumnFilterHead,
   matchesColumnFilter,
@@ -595,6 +596,11 @@ export function Calculator() {
           customPercent={percentMagnitude}
         />
       ) : null}
+
+      <LotTable
+        contracts={liveContracts.contracts}
+        updatedAt={liveContracts.updatedAt}
+      />
 
       <Card className="ring-ticker/20">
         <CardHeader className="border-b border-ticker/15">

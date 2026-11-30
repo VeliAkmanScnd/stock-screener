@@ -1,4 +1,4 @@
-"""Daily VIOP calculator contract refresh: live prices + margin rates → leverage."""
+"""Daily VIOP calculator contract refresh: live prices + Oyak margin rates → leverage."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ OSMANLI_URL = (
     "https://www.osmanlimenkul.com.tr/hisse-ve-viop/"
     "hisse-ve-viop-urunlerimiz/hisse-turev/viop-teminat-ve-limit-bilgileri"
 )
+# Birincil kaynak: Oyak Yatırım "başlangıç teminatları ve kaldıraç oranları".
+OYAK_URL = "https://www.oyakyatirim.com.tr/viop/baslangic-teminatlari-kaldirac-oranlari"
+# Oyak sayfasında bundan az satır çözülürse sayfa değişmiş sayılır (Osmanlı'ya düş).
+OYAK_MIN_ROWS = 20
 
 # Calculator ticker → VIOP board underlying (and reverse aliases).
 CALC_TO_BOARD = {
@@ -77,6 +81,108 @@ class _RateTableParser(HTMLParser):
             self.cells.append(data)
 
 
+class _TableRowsParser(HTMLParser):
+    """Collect every <tr> of every <table> as a list of cell texts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[list[str]] = []
+        self._row: list[str] | None = None
+        self._cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag == "tr":
+            self._row = []
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th") and self._cell is not None and self._row is not None:
+            self._row.append(" ".join("".join(self._cell).split()))
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            if self._row:
+                self.rows.append(self._row)
+            self._row = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def _tr_number(text: str) -> float | None:
+    """'14.903,00 TL' / '7,37' → float (Turkish decimal comma)."""
+    cleaned = re.sub(r"[^\d,.\-]", "", text or "")
+    if not cleaned:
+        return None
+    if "," in cleaned:
+        cleaned = cleaned.replace(".", "").replace(",", ".")
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def parse_oyak_margin_html(html: str) -> dict[str, dict[str, float]]:
+    """
+    Oyak tabloları: Dayanak Varlık | Teminat | Fiyat | Kaldıraç.
+
+    Dönüş: ``{ticker: {"rate_pct", "margin", "price", "leverage"}}``.
+    Teminat oranı kaldıraçtan türetilir (rate = 100 / kaldıraç); kaldıraç iki
+    ondalıklı, teminat ise tam sayıya yuvarlı yayınlandığından en hassas olanı budur.
+    """
+    parser = _TableRowsParser()
+    parser.feed(html)
+    out: dict[str, dict[str, float]] = {}
+    for row in parser.rows:
+        if len(row) < 4:
+            continue
+        sym = re.sub(r"\s+", "", row[0]).upper()
+        if not re.fullmatch(r"[A-Z0-9]{2,10}", sym):
+            continue
+        margin = _tr_number(row[1])
+        price = _tr_number(row[2])
+        leverage = _tr_number(row[3])
+        if not margin or not price or not leverage or leverage <= 1.0:
+            continue
+        rate = 100.0 / leverage
+        if not (1.0 <= rate <= 80.0):
+            continue
+        calc = RATE_ALIASES.get(sym, sym)
+        out[calc] = {
+            "rate_pct": round(rate, 4),
+            "margin": margin,
+            "price": price,
+            "leverage": leverage,
+        }
+    return out
+
+
+def fetch_oyak_table(timeout: float = 25.0) -> dict[str, dict[str, float]]:
+    """Oyak tablosu (oran, teminat, fiyat, kaldıraç). Hata/şüpheli sayfada boş dict."""
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+            resp = client.get(
+                OYAK_URL,
+                headers={"User-Agent": "Mozilla/5.0 (TradeLABtr viop-contracts-refresh)"},
+            )
+            resp.raise_for_status()
+            parsed = parse_oyak_margin_html(resp.text)
+    except Exception as exc:
+        logger.warning("Oyak teminat oranları alınamadı: %s", exc)
+        return {}
+    if len(parsed) < OYAK_MIN_ROWS:
+        logger.warning("Oyak sayfası beklenenden az satır verdi (%d); yok sayıldı", len(parsed))
+        return {}
+    logger.info("Oyak margin rates: %d symbols", len(parsed))
+    return parsed
+
+
+def fetch_oyak_margin_rates(timeout: float = 25.0) -> dict[str, float]:
+    """Oyak Yatırım başlangıç teminat oranları (%). Hata/şüpheli sayfada boş dict."""
+    return {sym: row["rate_pct"] for sym, row in fetch_oyak_table(timeout).items()}
+
+
 def _load_json(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
@@ -107,7 +213,7 @@ def _normalize_contract(row: dict[str, Any]) -> dict[str, Any]:
         leverage = round((price * multiplier) / margin, 2) if margin else 0.0
     else:
         leverage = float(row.get("leverage") or 0)
-    return {
+    out = {
         "ticker": ticker,
         "name": str(row.get("name") or ticker),
         "margin": margin,
@@ -118,6 +224,9 @@ def _normalize_contract(row: dict[str, Any]) -> dict[str, Any]:
         "group": str(row.get("group") or "pay"),
         "margin_rate_pct": round(rate_f, 4),
     }
+    if row.get("rate_source"):
+        out["rate_source"] = str(row["rate_source"])
+    return out
 
 
 def load_snapshot() -> dict[str, Any]:
@@ -210,7 +319,7 @@ def fetch_osmanli_margin_rates(timeout: float = 25.0) -> dict[str, float]:
 
 def refresh_viop_contracts(*, force: bool = True) -> dict[str, Any]:
     """
-    Refresh prices from borsapy VIOP board and margin rates from Osmanlı.
+    Refresh prices from borsapy VIOP board and margin rates from Oyak (Osmanlı fallback).
     Recomputes margin TL and leverage. Keeps previous snapshot on total failure.
     """
     del force  # always rebuild from seed+previous+live
@@ -231,8 +340,21 @@ def refresh_viop_contracts(*, force: bool = True) -> dict[str, Any]:
     except Exception as exc:
         price_err = str(exc)
         logger.exception("VIOP board prices failed")
+    rate_sources: dict[str, str] = {}
+    oyak_table: dict[str, dict[str, float]] = {}
     try:
-        rates = fetch_osmanli_margin_rates()
+        # Birincil: Oyak. Oyak'ta olmayan sembolleri Osmanlı ile tamamla.
+        oyak_table = fetch_oyak_table()
+        oyak_rates = {sym: row["rate_pct"] for sym, row in oyak_table.items()}
+        rates = dict(oyak_rates)
+        rate_sources = {sym: "oyak" for sym in oyak_rates}
+        if len(oyak_rates) < len(base_rows):
+            for sym, rate in fetch_osmanli_margin_rates().items():
+                if sym not in rates:
+                    rates[sym] = rate
+                    rate_sources[sym] = "osmanli"
+        if not oyak_rates:
+            rate_err = "Oyak alınamadı; Osmanlı kullanıldı"
     except Exception as exc:
         rate_err = str(exc)
         logger.exception("VIOP margin rates failed")
@@ -245,10 +367,17 @@ def refresh_viop_contracts(*, force: bool = True) -> dict[str, Any]:
         if ticker in prices:
             row["price"] = float(prices[ticker])
             price_updates += 1
+        elif ticker in oyak_table and oyak_table[ticker].get("price"):
+            # Tahtada olmayan kontratlar (USD pariteler/metaller, CNH, RUB): eski sabit
+            # fiyat yerine Oyak sayfasındaki güncel fiyat.
+            row["price"] = float(oyak_table[ticker]["price"])
+            price_updates += 1
         if ticker in rates:
             row["margin_rate_pct"] = float(rates[ticker])
+            row["rate_source"] = rate_sources.get(ticker, "osmanli")
             rate_updates += 1
         contracts.append(_normalize_contract(row))
+    oyak_count = sum(1 for src in rate_sources.values() if src == "oyak")
 
     if not contracts:
         raise ValueError("VIOP kontrat listesi boş")
@@ -258,6 +387,12 @@ def refresh_viop_contracts(*, force: bool = True) -> dict[str, Any]:
         "source": "live",
         "price_updates": price_updates,
         "rate_updates": rate_updates,
+        "rate_source": (
+            "oyak" if oyak_count and oyak_count == rate_updates
+            else "karma" if oyak_count
+            else "osmanli" if rate_updates
+            else "eski"
+        ),
         "price_error": price_err,
         "rate_error": rate_err,
         "contracts": contracts,
@@ -299,5 +434,6 @@ def get_viop_contracts_payload() -> dict[str, Any]:
         "source": data.get("source"),
         "price_updates": data.get("price_updates"),
         "rate_updates": data.get("rate_updates"),
+        "rate_source": data.get("rate_source"),
         "contracts": data.get("contracts") or [],
     }

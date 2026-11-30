@@ -50,6 +50,38 @@ export function buildPosition(
   };
 }
 
+/** Varsayılan "kaç lot alınabilir" tablosu tutarı (TL). */
+export const LOT_TABLE_AMOUNT = 100_000;
+
+export type LotTableRow = {
+  contract: Contract;
+  marginPerLotTl: number;
+  lots: number;
+  usedMargin: number;
+  remaining: number;
+  notional: number;
+  leverage: number;
+};
+
+/** Verilen TL tutarıyla her sözleşmeden kaç lot alınabileceği. */
+export function lotTableRows(
+  amount: number,
+  contracts: Contract[],
+): LotTableRow[] {
+  return contracts.map((contract) => {
+    const position = buildPosition(amount, contract);
+    return {
+      contract,
+      marginPerLotTl: position.marginPerLotTl,
+      lots: position.maxLots,
+      usedMargin: position.usedMargin,
+      remaining: position.remaining,
+      notional: position.notional,
+      leverage: position.leverage,
+    };
+  });
+}
+
 export function priceAfterMove(price: number, percent: number): number {
   return price * (1 + percent / 100);
 }

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildPosition, pnlForPriceMove, returnOnMargin } from "./calc";
+import {
+  LOT_TABLE_AMOUNT,
+  buildPosition,
+  lotTableRows,
+  pnlForPriceMove,
+  returnOnMargin,
+} from "./calc";
 import { CONTRACTS } from "./contracts";
 import { parseTrNumber } from "./format";
 
@@ -26,16 +32,17 @@ test("AEFES leverage matches 100-share contract", () => {
 
 test("lot count is floor of amount / margin", () => {
   const aefes = CONTRACTS.find((c) => c.ticker === "AEFES")!;
-  const position = buildPosition(1000, aefes);
+  const amount = aefes.margin * 3 + 7;
+  const position = buildPosition(amount, aefes);
   assert.equal(position.lots, 3);
-  assert.equal(position.usedMargin, 993);
+  assert.equal(position.usedMargin, aefes.margin * 3);
   assert.equal(position.remaining, 7);
-  assert.equal(position.notional, 3 * 19.48 * 100);
+  assert.equal(position.notional, 3 * aefes.price * 100);
 });
 
 test("insufficient margin yields zero lots", () => {
   const aefes = CONTRACTS.find((c) => c.ticker === "AEFES")!;
-  const position = buildPosition(300, aefes);
+  const position = buildPosition(aefes.margin - 1, aefes);
   assert.equal(position.lots, 0);
   assert.equal(position.notional, 0);
 });
@@ -60,9 +67,27 @@ test("BIST30 uses multiplier 10", () => {
   const bist = CONTRACTS.find((c) => c.ticker === "BIST30")!;
   const computed = (bist.price * bist.multiplier) / bist.margin;
   assert.ok(Math.abs(computed - bist.leverage) < 0.02);
-  const position = buildPosition(50000, bist);
+  const position = buildPosition(bist.margin * 2 + 100, bist);
   assert.equal(position.lots, 2);
-  assert.equal(position.notional, 2 * 17800 * 10);
+  assert.equal(position.notional, 2 * bist.price * 10);
+});
+
+test("lotTableRows: 100.000 TL gives floor(100000 / margin per lot)", () => {
+  const rows = lotTableRows(LOT_TABLE_AMOUNT, CONTRACTS);
+  assert.equal(LOT_TABLE_AMOUNT, 100_000);
+  assert.equal(rows.length, CONTRACTS.length);
+  const usdtry = CONTRACTS.find((c) => c.ticker === "USDTRY")!;
+  for (const row of rows) {
+    const perLot =
+      row.contract.currency === "USD"
+        ? row.contract.margin * usdtry.price
+        : row.contract.margin;
+    assert.equal(row.lots, Math.floor(100_000 / perLot), row.contract.ticker);
+    assert.ok(row.usedMargin <= 100_000);
+    assert.ok(Math.abs(row.usedMargin + row.remaining - 100_000) < 1e-6);
+  }
+  const thyao = rows.find((r) => r.contract.ticker === "THYAO")!;
+  assert.equal(thyao.lots, Math.floor(100_000 / thyao.contract.margin));
 });
 
 test("EURTRY uses multiplier 1000", () => {
