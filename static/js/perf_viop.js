@@ -2,6 +2,7 @@
 
 const VIOP_PERF_RELOAD_MS = 60_000;
 let viopPerfTimer = null;
+let viopPerfLoadSeq = 0;
 
 function viopPerfEsc(s) {
   return String(s ?? "")
@@ -82,19 +83,96 @@ function viopPerfRenderSummary(summary) {
 async function loadViopPerf() {
   const body = document.querySelector("#viopPerfBody");
   if (!body) return;
+  const seq = ++viopPerfLoadSeq;
   try {
-    const res = await apiFetch("/api/viop-perf");
+    const query = viopPerfQuery();
+    const res = await apiFetch(`/api/viop-perf${query ? `?${query}` : ""}`);
     const data = await res.json();
+    // A newer request (filter typed meanwhile) owns the table.
+    if (seq !== viopPerfLoadSeq) return;
     if (!res.ok) throw new Error(data.detail || "Liste yüklenemedi");
     const rows = data.rows || [];
     viopPerfRenderSummary(data.summary);
+    viopPerfRenderCount(rows.length, data.total_all ?? rows.length);
     if (!rows.length) {
-      body.innerHTML = '<tr class="empty"><td colspan="14">Henüz VIOP sinyali yok.</td></tr>';
+      const msg = data.total_all
+        ? "Filtreye uyan sinyal yok."
+        : "Henüz VIOP sinyali yok.";
+      body.innerHTML = `<tr class="empty"><td colspan="14">${msg}</td></tr>`;
       return;
     }
     body.innerHTML = rows.map(viopPerfRowHtml).join("");
   } catch (err) {
+    if (seq !== viopPerfLoadSeq) return;
     body.innerHTML = `<tr class="empty"><td colspan="14">${viopPerfEsc(err.message)}</td></tr>`;
+  }
+}
+
+const VIOP_PERF_FILTER_FIELDS = [
+  ["date_from", "#viopPerfDateFrom"],
+  ["date_to", "#viopPerfDateTo"],
+  ["contract", "#viopPerfContract"],
+  ["direction", "#viopPerfDirection"],
+  ["min_success", "#viopPerfMinSuccess"],
+  ["one_pct", "#viopPerfOnePct"],
+  ["outcome", "#viopPerfOutcome"],
+];
+
+function viopPerfQuery() {
+  const params = new URLSearchParams();
+  for (const [name, selector] of VIOP_PERF_FILTER_FIELDS) {
+    const value = (document.querySelector(selector)?.value || "").trim();
+    if (value) params.set(name, value);
+  }
+  return params.toString();
+}
+
+function viopPerfRenderCount(shown, total) {
+  const el = document.querySelector("#viopPerfCount");
+  if (!el) return;
+  el.textContent =
+    shown === total ? `${total} sinyal` : `${shown} / ${total} sinyal gösteriliyor (filtre açık)`;
+}
+
+function clearViopPerfFilters() {
+  for (const [, selector] of VIOP_PERF_FILTER_FIELDS) {
+    const el = document.querySelector(selector);
+    if (el) el.value = "";
+  }
+  loadViopPerf();
+}
+
+async function exportViopPerfExcel() {
+  const btn = document.querySelector("#btnViopPerfExport");
+  if (btn) btn.disabled = true;
+  viopPerfStatus("Excel hazırlanıyor…");
+  try {
+    const query = viopPerfQuery();
+    const res = await apiFetch(`/api/viop-perf/export.xlsx${query ? `?${query}` : ""}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      viopPerfStatus(data.detail || "İndirme başarısız", "error");
+      return;
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get("Content-Disposition") || "";
+    const match = /filename="([^"]+)"/i.exec(disposition);
+    const filename =
+      match?.[1] || `performans-viop-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    viopPerfStatus("Excel indirildi.", "ok");
+  } catch (err) {
+    viopPerfStatus(err.message || "İndirme başarısız", "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -153,6 +231,19 @@ function onPerfViopTabShown() {
 }
 
 function initViopPerfPanel() {
+  let debounce = null;
+  const reloadSoon = () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(loadViopPerf, 250);
+  };
+  for (const [, selector] of VIOP_PERF_FILTER_FIELDS) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    // Typing waits a moment; pickers and selects apply at once.
+    el.addEventListener(el.matches("input[type=search], input[type=number]") ? "input" : "change", reloadSoon);
+  }
+  document.querySelector("#btnViopPerfClear")?.addEventListener("click", clearViopPerfFilters);
+  document.querySelector("#btnViopPerfExport")?.addEventListener("click", exportViopPerfExcel);
   document.querySelector("#btnViopPerfReload")?.addEventListener("click", loadViopPerf);
   document.querySelector("#btnViopPerfRefresh")?.addEventListener("click", refreshViopPerfPrices);
   document.querySelector("#viopPerfBody")?.addEventListener("click", (e) => {

@@ -386,7 +386,74 @@ def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
         "result_class": outcome["result"],
         "source": sig.source_label,
         "last_checked": sig.last_checked_at.strftime("%d.%m.%Y %H:%M") if sig.last_checked_at else None,
+        "iso": sig.signal_at.strftime("%Y-%m-%dT%H:%M"),
     }
+
+
+OUTCOME_FILTERS = ("good", "mixed", "bad", "open")
+
+
+def _parse_day(value: str | None):
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def filter_views(
+    views: list[dict[str, Any]],
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    contract: str | None = None,
+    direction: str | None = None,
+    min_success: float | None = None,
+    one_pct: str | None = None,
+    outcome: str | None = None,
+) -> list[dict[str, Any]]:
+    """Column filters of the table. Empty values do not filter.
+
+    date_from / date_to : signal date, inclusive, YYYY-MM-DD
+    contract            : contains, case-insensitive; "thyao, garan" matches either
+    direction           : AL | SAT
+    min_success         : Başarı at least this; rows without a value are dropped
+    one_pct             : "yes" reached 1%, "no" did not
+    outcome             : good | mixed | bad (row colour) | open (still running)
+    """
+    start = _parse_day(date_from)
+    end = _parse_day(date_to)
+    wanted = [p.strip().upper() for p in (contract or "").replace(";", ",").split(",") if p.strip()]
+    side = (direction or "").strip().upper()
+    one = (one_pct or "").strip().lower()
+    kind = (outcome or "").strip().lower()
+
+    out: list[dict[str, Any]] = []
+    for v in views:
+        day = datetime.strptime(v["iso"][:10], "%Y-%m-%d").date()
+        if start and day < start:
+            continue
+        if end and day > end:
+            continue
+        if wanted and not any(w in v["contract"].upper() for w in wanted):
+            continue
+        if side in ("AL", "SAT") and v["direction"] != side:
+            continue
+        if min_success is not None:
+            if v["success_pct"] is None or float(v["success_pct"]) < min_success:
+                continue
+        if one == "yes" and not v["reached_1pct"]:
+            continue
+        if one == "no" and v["reached_1pct"]:
+            continue
+        if kind == "open" and v["status"] != "open":
+            continue
+        if kind in ("good", "mixed", "bad") and v["row_class"] != kind:
+            continue
+        out.append(v)
+    return out
 
 
 def summarize(views: list[dict[str, Any]]) -> dict[str, int]:

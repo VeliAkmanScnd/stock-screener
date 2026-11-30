@@ -1,37 +1,100 @@
-"""Performans VIOP: list, refresh and delete tracked VIOP signals."""
+"""Performans VIOP: list, filter, export, refresh and delete tracked VIOP signals."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.auth_deps import get_current_user, get_current_user_light
 from app.database import User, ViopSignal, get_db
 from app.services.viop_perf import (
+    OUTCOME_FILTERS,
+    filter_views,
     in_check_window,
     signal_view,
     summarize,
     update_open_signals,
 )
+from app.services.viop_perf_export import build_viop_perf_xlsx
 
 router = APIRouter(prefix="/api/viop-perf", tags=["viop-perf"])
 
 
-@router.get("")
-def list_viop_signals(
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+class _Filters:
+    """Query parameters shared by the list and the Excel export."""
+
+    def __init__(
+        self,
+        date_from: str | None = Query(None, description="Sinyal tarihi, en erken (YYYY-AA-GG)"),
+        date_to: str | None = Query(None, description="Sinyal tarihi, en geç (YYYY-AA-GG)"),
+        contract: str | None = Query(None, description="Kontrat içerir; virgülle birden çok"),
+        direction: str | None = Query(None, description="AL veya SAT"),
+        min_success: float | None = Query(None, ge=0, le=100),
+        one_pct: str | None = Query(None, pattern="^(yes|no)$"),
+        outcome: str | None = Query(None, description="good, mixed, bad veya open"),
+    ) -> None:
+        if outcome and outcome not in OUTCOME_FILTERS:
+            raise HTTPException(400, "Sonuç filtresi geçersiz.")
+        for label, value in (("Başlangıç", date_from), ("Bitiş", date_to)):
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(400, f"{label} tarihi geçersiz (YYYY-AA-GG).") from None
+        self.kwargs = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "contract": contract,
+            "direction": direction,
+            "min_success": min_success,
+            "one_pct": one_pct,
+            "outcome": outcome,
+        }
+
+
+def _all_views(db: Session, user: User) -> list[dict]:
     q = db.query(ViopSignal)
     if user.role != "admin":
         q = q.filter(ViopSignal.user_id == user.id)
     rows = q.order_by(ViopSignal.signal_at.desc(), ViopSignal.id.desc()).all()
-    views = [signal_view(r) for r in rows]
+    return [signal_view(r) for r in rows]
+
+
+@router.get("")
+def list_viop_signals(
+    filters: _Filters = Depends(),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    everything = _all_views(db, user)
+    views = filter_views(everything, **filters.kwargs)
     return {
         "rows": views,
         "summary": summarize(views),
+        "total_all": len(everything),
         "checking_now": in_check_window(),
     }
+
+
+@router.get("/export.xlsx")
+def export_viop_signals(
+    filters: _Filters = Depends(),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Excel of the rows the filters currently show."""
+    views = filter_views(_all_views(db, user), **filters.kwargs)
+    if not views:
+        raise HTTPException(404, "İndirilecek sinyal yok.")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    return Response(
+        content=build_viop_perf_xlsx(views),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="performans-viop-{stamp}.xlsx"'},
+    )
 
 
 @router.post("/refresh")

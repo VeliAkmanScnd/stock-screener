@@ -2930,11 +2930,62 @@ dialog::backdrop {
 }
 
 .viop-perf-table th {
-  position: sticky;
-  top: 0;
   background: var(--surface2);
   color: var(--text);
   font-weight: 700;
+}
+
+/* Filter row under the headings: one control per column, same width as the column. */
+.viop-perf-table .viop-perf-filters th {
+  padding: 0.3rem 0.35rem;
+  font-weight: 400;
+  vertical-align: top;
+}
+
+.viop-perf-table .viop-perf-filters input,
+.viop-perf-table .viop-perf-filters select {
+  display: block;
+  width: 100%;
+  min-width: 4.5rem;
+  margin: 0;
+  padding: 0.25rem 0.35rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.viop-perf-table .viop-perf-filters input[type="date"] {
+  min-width: 8rem;
+  color-scheme: dark;
+}
+
+.viop-perf-table .viop-perf-filters input[type="date"] + input[type="date"] {
+  margin-top: 0.25rem;
+}
+
+.viop-perf-table .viop-perf-filters input:focus-visible,
+.viop-perf-table .viop-perf-filters select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.viop-perf-table .viop-perf-filters input[type="search"] {
+  min-width: 6.5rem;
+}
+
+/* The global .btn.secondary is full width; keep the toolbar buttons on one row. */
+#perfViopPanel .track-list-actions .btn {
+  width: auto;
+  margin: 0;
+}
+
+.viop-perf-count {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 .viop-perf-table tr.empty td {

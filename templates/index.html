@@ -6,7 +6,7 @@
   <title>TradeLABtr Stock Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=63" />
+  <link rel="stylesheet" href="/static/css/style.css?v=65" />
   <link rel="stylesheet" href="/static/css/auth.css?v=7" />
 </head>
 <body>
@@ -475,6 +475,8 @@
             <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir; seans kapandıktan sonra kontrol yapılmaz.</p>
           </div>
           <div class="track-list-actions">
+            <button type="button" class="btn secondary btn-sm" id="btnViopPerfClear">Filtreyi temizle</button>
+            <button type="button" class="btn secondary btn-sm" id="btnViopPerfExport" title="Tabloda görünen satırları Excel olarak indir">Excel indir</button>
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfReload">Yenile</button>
             <button type="button" class="btn primary btn-sm" id="btnViopPerfRefresh" title="Açık sinyalleri şimdi kontrol et (yalnızca 09:00–19:00)">Fiyatları güncelle</button>
           </div>
@@ -485,6 +487,7 @@
           <li><span class="viop-perf-swatch is-bad"></span>%1 görmeden stop oldu <b id="viopPerfCntBad">0</b></li>
           <li><span class="viop-perf-swatch"></span>Açık / bekliyor <b id="viopPerfCntOpen">0</b></li>
         </ul>
+        <p class="viop-perf-count" id="viopPerfCount" aria-live="polite"></p>
         <p class="auth-status" id="viopPerfStatus"></p>
         <div class="table-wrap">
           <table class="viop-perf-table" id="viopPerfTable">
@@ -504,6 +507,45 @@
                 <th>%1 Kar</th>
                 <th>Poz Sonucu</th>
                 <th><span class="visually-hidden">Sil</span></th>
+              </tr>
+              <tr class="viop-perf-filters">
+                <th>
+                  <input type="date" id="viopPerfDateFrom" aria-label="Başlangıç tarihi" title="Bu tarihten itibaren" />
+                  <input type="date" id="viopPerfDateTo" aria-label="Bitiş tarihi" title="Bu tarihe kadar" />
+                </th>
+                <th></th>
+                <th><input type="search" id="viopPerfContract" placeholder="THYAO, GARAN" autocomplete="off" aria-label="Kontrat filtresi" /></th>
+                <th>
+                  <select id="viopPerfDirection" aria-label="Yön filtresi">
+                    <option value="">Tümü</option>
+                    <option value="AL">AL</option>
+                    <option value="SAT">SAT</option>
+                  </select>
+                </th>
+                <th><input type="number" id="viopPerfMinSuccess" min="0" max="100" step="1" inputmode="numeric" placeholder="en az" aria-label="En düşük başarı" /></th>
+                <th></th>
+                <th></th>
+                <th></th>
+                <th></th>
+                <th></th>
+                <th></th>
+                <th>
+                  <select id="viopPerfOnePct" aria-label="%1 kar filtresi">
+                    <option value="">Tümü</option>
+                    <option value="yes">Oldu</option>
+                    <option value="no">Olmadı</option>
+                  </select>
+                </th>
+                <th>
+                  <select id="viopPerfOutcome" aria-label="Pozisyon sonucu filtresi">
+                    <option value="">Tümü</option>
+                    <option value="good">Yeşil</option>
+                    <option value="mixed">Turuncu</option>
+                    <option value="bad">Kırmızı</option>
+                    <option value="open">Açık</option>
+                  </select>
+                </th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="viopPerfBody">
@@ -1508,7 +1550,7 @@
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
-  <script src="/static/js/perf_viop.js?v=1"></script>
+  <script src="/static/js/perf_viop.js?v=2"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>
