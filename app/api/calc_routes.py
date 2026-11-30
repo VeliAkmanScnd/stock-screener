@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from app.services.calc_screener import get_snapshot, start_calc_screener
 from app.services.calc_sidecar import calc_api_base
+from app.services.viop_lot_export import (
+    DEFAULT_AMOUNT,
+    MAX_AMOUNT,
+    build_lot_xlsx,
+    compute_lot_rows,
+)
 from app.services.viop_contracts import get_viop_contracts_payload, refresh_viop_contracts
 
 router = APIRouter()
@@ -49,6 +55,27 @@ def viop_contracts_snapshot():
     return JSONResponse(
         get_viop_contracts_payload(),
         headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/api/viop-contracts/lots.xlsx")
+def viop_contracts_lots_xlsx(amount: float = DEFAULT_AMOUNT, tickers: str = ""):
+    """Excel of the "alınabilir lot" table; ``tickers`` keeps the on-screen rows/order."""
+    if not (0 < amount <= MAX_AMOUNT):
+        raise HTTPException(status_code=400, detail="Geçersiz tutar")
+    payload = get_viop_contracts_payload()
+    wanted = [t for t in tickers.split(",") if t.strip()] or None
+    rows = compute_lot_rows(payload.get("contracts") or [], amount, wanted)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Dışa aktarılacak sözleşme yok")
+    label = f"{int(amount)}" if float(amount).is_integer() else f"{amount:.2f}"
+    return Response(
+        content=build_lot_xlsx(rows),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="viop-alinabilir-lot-{label}TL.xlsx"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

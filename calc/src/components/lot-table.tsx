@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Button } from "@/components/ui/button";
+import { DownloadIcon } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -148,6 +149,12 @@ export function LotTable({
     });
   }, [rows, colFilters, colSort]);
 
+  // Ekranda görünen satırlar ve sıra aynen Excel'e gider.
+  const exportHref = `/api/viop-contracts/lots.xlsx?${new URLSearchParams({
+    amount: String(amount),
+    tickers: visible.map((row) => row.contract.ticker).join(","),
+  }).toString()}`;
+
   function setColumnFilter(key: string, filter: ColumnFilter | null) {
     setColFilters((prev) => {
       const next = { ...prev };
@@ -251,6 +258,20 @@ export function LotTable({
               {GROUP_LABELS[group]}
             </Button>
           ))}
+          <a
+            href={exportHref}
+            download
+            aria-disabled={visible.length === 0 || undefined}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "xs" }),
+              "ml-auto border-gain/40 text-gain hover:bg-gain-muted hover:text-gain",
+              visible.length === 0 && "pointer-events-none opacity-50",
+            )}
+            title="Tabloda görünen satırları ve sırayı Excel olarak indir"
+          >
+            <DownloadIcon />
+            Excel indir
+          </a>
         </div>
         {amountError ? (
           <p className="text-xs text-destructive">

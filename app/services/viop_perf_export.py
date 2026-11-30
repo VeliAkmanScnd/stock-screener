@@ -211,13 +211,24 @@ def build_viop_perf_xlsx(views: list[dict[str, Any]]) -> bytes:
         f'<autoFilter ref="A1:{last_col}{max(len(views) + 1, 1)}"/>'
         "</worksheet>"
     )
+    return package_xlsx(
+        sheet_name=SHEET_NAME,
+        sheet_xml=sheet,
+        styles_xml=styles.xml(),
+        last_col=last_col,
+        last_row=max(len(views) + 1, 1),
+    )
+
+
+def package_xlsx(*, sheet_name: str, sheet_xml: str, styles_xml: str, last_col: str, last_row: int) -> bytes:
+    """Zip a single-sheet workbook (with autofilter range A1:<last_col><last_row>)."""
     workbook = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        f'<sheets><sheet name="{SHEET_NAME}" sheetId="1" r:id="rId1"/></sheets>'
+        f'<sheets><sheet name="{sheet_name}" sheetId="1" r:id="rId1"/></sheets>'
         f'<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'
-        f"'{SHEET_NAME}'!$A$1:${last_col}${max(len(views) + 1, 1)}</definedName></definedNames>"
+        f"'{sheet_name}'!$A$1:${last_col}${last_row}</definedName></definedNames>"
         "</workbook>"
     )
     workbook_rels = (
@@ -258,6 +269,6 @@ def build_viop_perf_xlsx(views: list[dict[str, Any]]) -> bytes:
         zf.writestr("_rels/.rels", root_rels)
         zf.writestr("xl/workbook.xml", workbook)
         zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
-        zf.writestr("xl/styles.xml", styles.xml())
-        zf.writestr("xl/worksheets/sheet1.xml", sheet)
+        zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
     return buf.getvalue()
