@@ -176,6 +176,42 @@ def record_viop_signals(
 # ---------------------------------------------------------------------------
 
 
+# A signal is sent about a minute after its bar closes, i.e. a minute into the
+# next bar. That bar still counts; a bar that was already well under way when the
+# card went out does not (those moves happened before the trader was in).
+ENTRY_GRACE = timedelta(minutes=3)
+
+
+def sent_time(sig: ViopSignal) -> datetime | None:
+    """When the card went out, as naive Istanbul time (``created_at`` is UTC)."""
+    created = sig.created_at
+    if created is None:
+        return None
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=ZoneInfo("UTC"))
+    return created.astimezone(ISTANBUL).replace(tzinfo=None)
+
+
+def first_tracked_bar(
+    signal_at: datetime,
+    sent_at: datetime | None,
+    timeframe: str = CHECK_TIMEFRAME,
+) -> pd.Timestamp:
+    """Open time of the first bar whose moves count for the signal.
+
+    Tracking starts when the signal was actually sent (never before the signal
+    bar closed). The bar containing that moment counts only if the card went out
+    within ``ENTRY_GRACE`` of its open; otherwise the next bar is the first.
+    """
+    start = signal_at if sent_at is None or sent_at < signal_at else sent_at
+    secs = timeframe_seconds(timeframe)
+    ts = pd.Timestamp(start)
+    opened = ts.floor(f"{secs}s")
+    if ts - opened <= ENTRY_GRACE:
+        return opened
+    return opened + pd.Timedelta(seconds=secs)
+
+
 def evaluate_signal(
     *,
     direction: str,
@@ -186,13 +222,15 @@ def evaluate_signal(
     frame: pd.DataFrame | None,
     timeframe: str = CHECK_TIMEFRAME,
     now: datetime | None = None,
+    sent_at: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """Walk the bars after the signal. Returns field updates, or None without data.
+    """Walk the bars after the signal was sent. Returns field updates, or None without data.
 
     Max change is the best price move in the signal's direction as a signed %
     (negative for SAT), 0 if price never moved that way. Inside one bar the
     order of high and low is unknown, so a bar that touches the stop counts as
-    stopped first: its favorable move is not credited.
+    stopped first: its favorable move is not credited. Bars that finished
+    before the signal was sent are ignored (see ``first_tracked_bar``).
     """
     if frame is None or len(frame) == 0 or not entry:
         return None
@@ -200,7 +238,7 @@ def evaluate_signal(
     step = pd.Timedelta(seconds=timeframe_seconds(timeframe))
     now = now or now_istanbul()
 
-    bars = frame[frame.index >= pd.Timestamp(signal_at)]
+    bars = frame[frame.index >= first_tracked_bar(signal_at, sent_at, timeframe)]
     out: dict[str, Any] = {
         "current_price": float(frame["Close"].iloc[-1]),
         "max_change_pct": 0.0,
@@ -286,6 +324,7 @@ def update_open_signals(*, now: datetime | None = None, force: bool = False) -> 
                 tp=sig.tp_price,
                 sl=sig.sl_price,
                 signal_at=sig.signal_at,
+                sent_at=sent_time(sig),
                 frame=frame,
                 timeframe=CHECK_TIMEFRAME,
                 now=now,
@@ -311,6 +350,93 @@ def update_open_signals(*, now: datetime | None = None, force: bool = False) -> 
         return stats
     finally:
         db.close()
+
+
+def recheck_closed_signals(*, days: int = 14, now: datetime | None = None) -> dict[str, int]:
+    """Re-walk TP/SL rows of the last ``days`` days with the current start rule.
+
+    Rows closed or credited with a 1% move by bars that finished before the card
+    was sent are corrected (and reopened when the "stop" was such a bar).
+    """
+    now = now or now_istanbul()
+    stats = {"rechecked": 0, "changed": 0, "skipped": 0}
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(ViopSignal)
+            .filter(ViopSignal.status.in_(("tp", "sl")), ViopSignal.signal_at >= now - timedelta(days=days))
+            .all()
+        )
+        if not rows:
+            return stats
+        symbols = sorted({r.symbol for r in rows})
+        db.rollback()
+        from app.services.viop_data import fetch_ohlcv_batch_viop
+
+        frames = fetch_ohlcv_batch_viop(symbols, CHECK_TIMEFRAME)
+        for sig in rows:
+            frame = frames.get(sig.symbol)
+            first = first_tracked_bar(sig.signal_at, sent_time(sig), CHECK_TIMEFRAME)
+            # Never rewrite a row from data that does not reach back to its start.
+            if frame is None or len(frame) == 0 or pd.Timestamp(frame.index[0]) > first:
+                stats["skipped"] += 1
+                continue
+            result = evaluate_signal(
+                direction=sig.direction,
+                entry=sig.entry_price,
+                tp=sig.tp_price,
+                sl=sig.sl_price,
+                signal_at=sig.signal_at,
+                sent_at=sent_time(sig),
+                frame=frame,
+                timeframe=CHECK_TIMEFRAME,
+                now=now,
+            )
+            if result is None:
+                stats["skipped"] += 1
+                continue
+            stats["rechecked"] += 1
+            before = (sig.status, round(float(sig.max_change_pct or 0.0), 2), bool(sig.reached_1pct))
+            after = (result["status"], result["max_change_pct"], bool(result["reached_1pct"]))
+            if before == after:
+                continue
+            stats["changed"] += 1
+            sig.status = result["status"]
+            sig.max_change_pct = result["max_change_pct"]
+            sig.reached_1pct = bool(result["reached_1pct"])
+            sig.closed_at = result["closed_at"]
+            if sig.status == "open":
+                sig.current_price = result["current_price"]
+                sig.last_checked_at = now
+        db.commit()
+        return stats
+    except Exception:
+        db.rollback()
+        logger.exception("VIOP performans yeniden kontrolü başarısız")
+        stats["error"] = 1
+        return stats
+    finally:
+        db.close()
+
+
+_START_FIX_MARKER = "viop_perf_start_fix_v1.done"
+
+
+def run_start_fix_once() -> None:
+    """One-time pass after deploying the "count only after the signal was sent" rule."""
+    from app.config import STORAGE_DIR
+
+    marker = STORAGE_DIR / _START_FIX_MARKER
+    if marker.exists():
+        return
+    stats = recheck_closed_signals()
+    logger.info("VIOP performans başlangıç düzeltmesi: %s", stats)
+    if not stats.get("error"):
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(datetime.now().isoformat(), encoding="utf-8")
+        except OSError:
+            logger.exception("VIOP performans düzeltme işareti yazılamadı")
 
 
 def run_viop_perf_update() -> None:

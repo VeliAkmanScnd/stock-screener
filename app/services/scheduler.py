@@ -64,6 +64,15 @@ def _refresh_viop_contracts_job() -> None:
     except Exception:
         logger.exception("VIOP contracts daily refresh failed")
 
+def _viop_perf_start_fix() -> None:
+    try:
+        from app.services.viop_perf import run_start_fix_once
+
+        run_start_fix_once()
+    except Exception:
+        logger.exception("VIOP performans başlangıç düzeltmesi çalışmadı")
+
+
 def _build_trigger(sched: ScheduledScan) -> CronTrigger:
     tz_name = (sched.timezone or "Europe/Istanbul").strip() or "Europe/Istanbul"
     try:
@@ -349,6 +358,11 @@ def start_scheduler() -> None:
         target=_refresh_viop_contracts_job,
         daemon=True,
         name="viop-contracts-warmup",
+    ).start()
+    threading.Thread(
+        target=_viop_perf_start_fix,
+        daemon=True,
+        name="viop-perf-start-fix",
     ).start()
     logger.info("Scan scheduler started")
 
