@@ -147,7 +147,7 @@ def _row_cells(view: dict[str, Any], styles: _Styles) -> list[tuple[Any, int]]:
         return None if value is None else float(value)
 
     one_text = "Evet" if view["reached_1pct"] else None
-    result_text = {"good": "Kârda", "bad": "Stop"}.get(view["result_class"] or "")
+    result_text = {"good": "TP", "bad": "Stop"}.get(view["result_class"] or "")
     if result_text is None and view["row_class"] == "bad":
         result_text = "Stop"
     success = view["success_pct"]

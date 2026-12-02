@@ -2999,9 +2999,9 @@ dialog::backdrop {
 
 /* The two outcome columns carry colour only, as in the sheet: they do not
    inherit the row colour, so a stopped row keeps them blank. */
-.viop-perf-table tr td.viop-perf-flag { background: transparent; }
-.viop-perf-table tr td.viop-perf-flag.is-good { background: #c6efce; }
-.viop-perf-table tr td.viop-perf-flag.is-bad { background: #ffc7ce; }
+.viop-perf-table tr td.viop-perf-flag { text-align: center; font-weight: 600; }
+.viop-perf-table tr td.viop-perf-flag.is-good { background: #c6efce; color: #006100; }
+.viop-perf-table tr td.viop-perf-flag.is-bad { background: #ffc7ce; color: #9c0006; }
 
 .viop-perf-table tr td.viop-perf-del {
   padding: 0.2rem 0.35rem;

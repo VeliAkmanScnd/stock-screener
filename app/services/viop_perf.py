@@ -469,20 +469,20 @@ def _round_price(value: float | None) -> float | None:
 
 
 def row_outcome(status: str, reached_1pct: bool) -> dict[str, str]:
-    """Row/cell colours of the desk table.
+    """Colours of the desk table.
 
-    green  : moved 1% in the signal direction and was not stopped
-    orange : moved 1%, then reversed and hit the stop
-    red    : stopped without ever moving 1%
+    The row colour is only the position against the Telegram TP and stop:
+    green when that TP price was touched, orange when price first moved 1% and
+    then stopped, red when it stopped without the 1%. A 1% move by itself never
+    colours the row; it only colours the %1 cell, so an open trade that has not
+    reached its TP stays unfilled.
     """
-    stopped = status == "sl"
-    if reached_1pct and stopped:
-        return {"row": "mixed", "one_pct": "good", "result": "bad"}
-    if reached_1pct:
-        return {"row": "good", "one_pct": "good", "result": "good"}
-    if stopped:
-        return {"row": "bad", "one_pct": "", "result": ""}
-    return {"row": "", "one_pct": "", "result": ""}
+    one = "good" if reached_1pct else ""
+    if status == "tp":
+        return {"row": "good", "one_pct": one, "result": "good"}
+    if status == "sl":
+        return {"row": "mixed" if reached_1pct else "bad", "one_pct": one, "result": "bad"}
+    return {"row": "", "one_pct": one, "result": ""}
 
 
 def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:

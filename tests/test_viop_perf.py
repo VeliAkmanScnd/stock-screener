@@ -128,10 +128,14 @@ def test_update_skips_outside_window_without_touching_anything():
 
 def test_row_outcome_colours():
     assert row_outcome("tp", True) == {"row": "good", "one_pct": "good", "result": "good"}
-    assert row_outcome("open", True)["row"] == "good"
+    # A 1% move while the trade is still open colours only the %1 cell.
+    assert row_outcome("open", True) == {"row": "", "one_pct": "good", "result": ""}
     assert row_outcome("sl", True) == {"row": "mixed", "one_pct": "good", "result": "bad"}
-    assert row_outcome("sl", False) == {"row": "bad", "one_pct": "", "result": ""}
+    assert row_outcome("sl", False) == {"row": "bad", "one_pct": "", "result": "bad"}
     assert row_outcome("open", False) == {"row": "", "one_pct": "", "result": ""}
+    # TP closer than 1% still marks the row, without a 1% cell.
+    assert row_outcome("tp", False)["row"] == "good"
+    assert row_outcome("tp", False)["one_pct"] == ""
 
 
 def test_record_and_view_round_trip_with_dedupe():

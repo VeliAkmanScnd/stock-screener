@@ -6,7 +6,7 @@
   <title>TradeLABtr Stock Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=65" />
+  <link rel="stylesheet" href="/static/css/style.css?v=66" />
   <link rel="stylesheet" href="/static/css/auth.css?v=7" />
 </head>
 <body>
@@ -472,7 +472,7 @@
         <div class="track-list-head">
           <div>
             <h2>Performans VIOP</h2>
-            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir; seans kapandıktan sonra kontrol yapılmaz.</p>
+            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir; seans kapandıktan sonra kontrol yapılmaz. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. %1 ilerleme satırı boyamaz, yalnız %1 Kar hücresini yeşil yapar.</p>
           </div>
           <div class="track-list-actions">
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfClear">Filtreyi temizle</button>
@@ -482,9 +482,9 @@
           </div>
         </div>
         <ul class="viop-perf-legend" id="viopPerfLegend" aria-label="Renk açıklaması">
-          <li><span class="viop-perf-swatch is-good"></span>Yönünde %1+ gitti, stop olmadı <b id="viopPerfCntGood">0</b></li>
+          <li><span class="viop-perf-swatch is-good"></span>TP fiyatına geldi <b id="viopPerfCntGood">0</b></li>
           <li><span class="viop-perf-swatch is-mixed"></span>%1 gitti, sonra stop oldu <b id="viopPerfCntMixed">0</b></li>
-          <li><span class="viop-perf-swatch is-bad"></span>%1 görmeden stop oldu <b id="viopPerfCntBad">0</b></li>
+          <li><span class="viop-perf-swatch is-bad"></span>Stop oldu <b id="viopPerfCntBad">0</b></li>
           <li><span class="viop-perf-swatch"></span>Açık / bekliyor <b id="viopPerfCntOpen">0</b></li>
         </ul>
         <p class="viop-perf-count" id="viopPerfCount" aria-live="polite"></p>
@@ -539,9 +539,9 @@
                 <th>
                   <select id="viopPerfOutcome" aria-label="Pozisyon sonucu filtresi">
                     <option value="">Tümü</option>
-                    <option value="good">Yeşil</option>
-                    <option value="mixed">Turuncu</option>
-                    <option value="bad">Kırmızı</option>
+                    <option value="good">TP</option>
+                    <option value="mixed">%1 sonra stop</option>
+                    <option value="bad">Stop</option>
                     <option value="open">Açık</option>
                   </select>
                 </th>
@@ -1550,7 +1550,7 @@
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
-  <script src="/static/js/perf_viop.js?v=2"></script>
+  <script src="/static/js/perf_viop.js?v=3"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>

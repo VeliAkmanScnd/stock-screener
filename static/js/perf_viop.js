@@ -45,10 +45,10 @@ function viopPerfRowHtml(r) {
   const resCls = VIOP_PERF_FLAG_CLASS[r.result_class] || "";
   const oneTitle = r.reached_1pct ? "Sinyal yönünde %1 gitti" : "";
   const resTitle =
-    r.result_class === "bad"
-      ? "%1 gittikten sonra stop oldu"
-      : r.result_class === "good"
-        ? "Yönünde ilerledi, stop olmadı"
+    r.status === "tp"
+      ? "Telegram’daki TP fiyatına geldi"
+      : r.status === "sl"
+        ? "Stop oldu"
         : "";
   const title = r.source ? ` title="${viopPerfEsc(r.source)}"` : "";
   return `<tr class="${rowCls}"${title}>
@@ -63,8 +63,8 @@ function viopPerfRowHtml(r) {
     <td>${viopPerfEsc(viopPerfPrice(r.current))}</td>
     <td>${viopPerfEsc(viopPerfPct(r.max_change_pct))}</td>
     <td>${viopPerfEsc(r.days)} Gün</td>
-    <td class="viop-perf-flag ${oneCls}" title="${viopPerfEsc(oneTitle)}"></td>
-    <td class="viop-perf-flag ${resCls}" title="${viopPerfEsc(resTitle)}"></td>
+    <td class="viop-perf-flag ${oneCls}" title="${viopPerfEsc(oneTitle)}">${r.reached_1pct ? "Evet" : ""}</td>
+    <td class="viop-perf-flag ${resCls}" title="${viopPerfEsc(resTitle)}">${r.status === "tp" ? "TP" : r.status === "sl" ? "Stop" : ""}</td>
     <td class="viop-perf-del"><button type="button" data-viop-del="${r.id}" aria-label="${viopPerfEsc(`${r.contract} ${r.date} ${r.time} kaydını sil`)}" title="Sil">×</button></td>
   </tr>`;
 }

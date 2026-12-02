@@ -68,12 +68,13 @@ def test_one_percent_and_outcome():
     assert _ids(filter_views(_views(), one_pct="no")) == [3, 5]
     assert _ids(filter_views(_views(), outcome="mixed")) == [2]
     assert _ids(filter_views(_views(), outcome="bad")) == [3]
-    assert _ids(filter_views(_views(), outcome="good")) == [1, 4]
+    # "good" is a real TP, not a 1% move on a trade that is still open.
+    assert _ids(filter_views(_views(), outcome="good")) == [4]
     assert _ids(filter_views(_views(), outcome="open")) == [1, 5]
 
 
 def test_filters_combine():
-    out = filter_views(_views(), direction="SAT", outcome="good", date_from="2026-11-20")
+    out = filter_views(_views(), direction="SAT", outcome="open", date_from="2026-11-20")
     assert _ids(out) == [1]
 
 
