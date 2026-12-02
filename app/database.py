@@ -146,6 +146,8 @@ class ViopSignal(Base):
     current_price = Column(Float, nullable=True)
     max_change_pct = Column(Float, nullable=False, default=0.0)
     reached_1pct = Column(Boolean, nullable=False, default=False)
+    # How the Telegram TP/SL was built: "swing" or "pct". Empty on older rows.
+    level_mode = Column(String(8), nullable=False, default="")
     status = Column(String(16), nullable=False, default="open", index=True)
     closed_at = Column(DateTime, nullable=True)
     last_checked_at = Column(DateTime, nullable=True)
@@ -387,6 +389,12 @@ def _migrate_db() -> None:
             )
         if review_cols and "telegram_to" not in review_cols:
             conn.execute(text("ALTER TABLE optimize_review_meta ADD COLUMN telegram_to TEXT"))
+
+        viop_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(viop_signals)"))}
+        if viop_cols and "level_mode" not in viop_cols:
+            conn.execute(
+                text("ALTER TABLE viop_signals ADD COLUMN level_mode VARCHAR(8) NOT NULL DEFAULT ''")
+            )
         conn.commit()
 
 

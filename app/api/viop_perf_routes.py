@@ -12,6 +12,7 @@ from app.api.auth_deps import get_current_user, get_current_user_light
 from app.database import User, ViopSignal, get_db
 from app.services.viop_perf import (
     OUTCOME_FILTERS,
+    backfill_level_modes,
     filter_views,
     in_check_window,
     signal_view,
@@ -35,6 +36,7 @@ class _Filters:
         min_success: float | None = Query(None, ge=0, le=100),
         one_pct: str | None = Query(None, pattern="^(yes|no)$"),
         outcome: str | None = Query(None, description="good, mixed, bad veya open"),
+        level: str | None = Query(None, pattern="^(swing|pct)$"),
     ) -> None:
         if outcome and outcome not in OUTCOME_FILTERS:
             raise HTTPException(400, "Sonuç filtresi geçersiz.")
@@ -52,6 +54,7 @@ class _Filters:
             "min_success": min_success,
             "one_pct": one_pct,
             "outcome": outcome,
+            "level": level,
         }
 
 
@@ -60,6 +63,7 @@ def _all_views(db: Session, user: User) -> list[dict]:
     if user.role != "admin":
         q = q.filter(ViopSignal.user_id == user.id)
     rows = q.order_by(ViopSignal.signal_at.desc(), ViopSignal.id.desc()).all()
+    backfill_level_modes(rows, db)
     return [signal_view(r) for r in rows]
 
 

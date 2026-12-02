@@ -441,7 +441,7 @@ def _track_viop_signals(
 ) -> None:
     """Add VIOP signals that just went out on Telegram to the Performans VIOP table."""
     try:
-        from app.services.viop_perf import record_viop_signals
+        from app.services.viop_perf import level_mode_from_config, record_viop_signals
 
         record_viop_signals(
             scheduled_scan_id=int(sched.id),
@@ -452,6 +452,7 @@ def _track_viop_signals(
             custom_source_universe=config.get("custom_source_universe"),
             results=results,
             success_pct=config.get("success_pct"),
+            level_mode=level_mode_from_config(config),
         )
     except Exception:
         logger.exception("VIOP performans kaydı atlandı (schedule %s)", getattr(sched, "id", None))

@@ -497,6 +497,7 @@
                 <th>Saat</th>
                 <th>Kontrat</th>
                 <th>Yön</th>
+                <th>Seviye</th>
                 <th>Başarı</th>
                 <th>Giriş Fiyatı</th>
                 <th>TP</th>
@@ -520,6 +521,13 @@
                     <option value="">Tümü</option>
                     <option value="AL">AL</option>
                     <option value="SAT">SAT</option>
+                  </select>
+                </th>
+                <th>
+                  <select id="viopPerfLevel" aria-label="Seviye filtresi">
+                    <option value="">Tümü</option>
+                    <option value="swing">Swing</option>
+                    <option value="pct">%</option>
                   </select>
                 </th>
                 <th><input type="number" id="viopPerfMinSuccess" min="0" max="100" step="1" inputmode="numeric" placeholder="en az" aria-label="En düşük başarı" /></th>
@@ -549,7 +557,7 @@
               </tr>
             </thead>
             <tbody id="viopPerfBody">
-              <tr class="empty"><td colspan="14">Henüz VIOP sinyali yok.</td></tr>
+              <tr class="empty"><td colspan="15">Henüz VIOP sinyali yok.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1550,7 +1558,7 @@
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
-  <script src="/static/js/perf_viop.js?v=3"></script>
+  <script src="/static/js/perf_viop.js?v=4"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>

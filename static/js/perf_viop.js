@@ -56,6 +56,7 @@ function viopPerfRowHtml(r) {
     <td>${viopPerfEsc(r.time)}</td>
     <td>${viopPerfEsc(r.contract)}</td>
     <td>${viopPerfEsc(r.direction)}</td>
+    <td>${viopPerfEsc(r.level_label || "—")}</td>
     <td>${viopPerfEsc(viopPerfSuccess(r.success_pct))}</td>
     <td>${viopPerfEsc(viopPerfPrice(r.entry))}</td>
     <td>${viopPerfEsc(viopPerfPrice(r.tp))}</td>
@@ -93,18 +94,18 @@ async function loadViopPerf() {
     if (!res.ok) throw new Error(data.detail || "Liste yüklenemedi");
     const rows = data.rows || [];
     viopPerfRenderSummary(data.summary);
-    viopPerfRenderCount(rows.length, data.total_all ?? rows.length);
+    viopPerfRenderCount(rows.length, data.total_all ?? rows.length, data.summary);
     if (!rows.length) {
       const msg = data.total_all
         ? "Filtreye uyan sinyal yok."
         : "Henüz VIOP sinyali yok.";
-      body.innerHTML = `<tr class="empty"><td colspan="14">${msg}</td></tr>`;
+      body.innerHTML = `<tr class="empty"><td colspan="15">${msg}</td></tr>`;
       return;
     }
     body.innerHTML = rows.map(viopPerfRowHtml).join("");
   } catch (err) {
     if (seq !== viopPerfLoadSeq) return;
-    body.innerHTML = `<tr class="empty"><td colspan="14">${viopPerfEsc(err.message)}</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="15">${viopPerfEsc(err.message)}</td></tr>`;
   }
 }
 
@@ -113,6 +114,7 @@ const VIOP_PERF_FILTER_FIELDS = [
   ["date_to", "#viopPerfDateTo"],
   ["contract", "#viopPerfContract"],
   ["direction", "#viopPerfDirection"],
+  ["level", "#viopPerfLevel"],
   ["min_success", "#viopPerfMinSuccess"],
   ["one_pct", "#viopPerfOnePct"],
   ["outcome", "#viopPerfOutcome"],
@@ -127,11 +129,23 @@ function viopPerfQuery() {
   return params.toString();
 }
 
-function viopPerfRenderCount(shown, total) {
+function viopPerfRate(summary) {
+  const decided = Number(summary?.decided || 0);
+  if (!decided || summary?.success_rate == null) return "başarı —";
+  const rate = Number(summary.success_rate).toLocaleString("tr-TR", {
+    minimumFractionDigits: Number.isInteger(summary.success_rate) ? 0 : 1,
+    maximumFractionDigits: 1,
+  });
+  return `başarı %${rate} (${summary.wins}/${decided})`;
+}
+
+function viopPerfRenderCount(shown, total, summary) {
   const el = document.querySelector("#viopPerfCount");
   if (!el) return;
-  el.textContent =
-    shown === total ? `${total} sinyal` : `${shown} / ${total} sinyal gösteriliyor (filtre açık)`;
+  const count = shown === total ? `${total} sinyal` : `${shown} / ${total} sinyal`;
+  el.textContent = `${count} · ${viopPerfRate(summary)}`;
+  el.title =
+    "Başarı, ekrandaki kapanmış sinyallerden Telegram TP fiyatına gelenlerin oranıdır. Açık sinyaller orana girmez.";
 }
 
 function clearViopPerfFilters() {

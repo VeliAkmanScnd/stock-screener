@@ -7,6 +7,7 @@ best move in the signal's direction, and whether TP or SL was touched first.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import datetime, timedelta
@@ -85,6 +86,54 @@ def _finite(value: Any) -> float | None:
     return out
 
 
+def level_mode_from_config(config: dict | None) -> str:
+    """Alarm exit mode: ``swing`` (Swing R/R) or ``pct`` (yüzde TP/SL)."""
+    overrides = {}
+    if isinstance(config, dict):
+        raw = config.get("pine_input_overrides") or {}
+        if isinstance(raw, dict):
+            overrides = raw
+    mode = str(overrides.get("exitMode") or overrides.get("exit_mode") or "").strip().lower()
+    if mode in ("swing rr", "swing_rr", "swing"):
+        return "swing"
+    if mode.startswith("percent") or mode in ("%", "pct", "yüzde", "yuzde"):
+        return "pct"
+    return ""
+
+
+def level_mode_label(mode: str | None) -> str:
+    return {"swing": "Swing", "pct": "%"}.get(str(mode or "").strip().lower(), "")
+
+
+def backfill_level_modes(rows: list[ViopSignal], db) -> None:
+    """Fill Swing/% on older rows from the alarm that sent them. Once, then it sticks."""
+    missing = [
+        row for row in rows
+        if not str(getattr(row, "level_mode", "") or "").strip() and row.scheduled_scan_id
+    ]
+    if not missing:
+        return
+    from app.database import ScheduledScan
+
+    ids = {int(row.scheduled_scan_id) for row in missing}
+    scans = db.query(ScheduledScan).filter(ScheduledScan.id.in_(ids)).all()
+    modes: dict[int, str] = {}
+    for scan in scans:
+        try:
+            cfg = json.loads(scan.config_json or "{}")
+        except json.JSONDecodeError:
+            cfg = {}
+        modes[int(scan.id)] = level_mode_from_config(cfg if isinstance(cfg, dict) else {})
+    changed = False
+    for row in missing:
+        mode = modes.get(int(row.scheduled_scan_id), "")
+        if mode:
+            row.level_mode = mode
+            changed = True
+    if changed:
+        db.commit()
+
+
 def record_viop_signals(
     *,
     scheduled_scan_id: int | None,
@@ -95,6 +144,7 @@ def record_viop_signals(
     custom_source_universe: str | None,
     results: list[dict] | None,
     success_pct: float | None = None,
+    level_mode: str | None = None,
 ) -> int:
     """Store the VIOP signals in ``results``. Returns how many rows were added.
 
@@ -148,6 +198,9 @@ def record_viop_signals(
                     bar_key=bar_key,
                     signal_at=signal_at,
                     success_pct=_finite(success_pct),
+                    level_mode=level_mode_from_config(
+                        {"pine_input_overrides": {"exitMode": level_mode}}
+                    ),
                     entry_price=float(entry),
                     tp_price=float(tp),
                     sl_price=float(sl),
@@ -497,6 +550,8 @@ def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
         "time": sig.signal_at.strftime("%H:%M"),
         "contract": _display_contract(sig.symbol),
         "direction": sig.direction,
+        "level_mode": str(getattr(sig, "level_mode", "") or "").strip().lower(),
+        "level_label": level_mode_label(getattr(sig, "level_mode", "")),
         "success_pct": sig.success_pct,
         "entry": _round_price(sig.entry_price),
         "tp": _round_price(sig.tp_price),
@@ -539,6 +594,7 @@ def filter_views(
     min_success: float | None = None,
     one_pct: str | None = None,
     outcome: str | None = None,
+    level: str | None = None,
 ) -> list[dict[str, Any]]:
     """Column filters of the table. Empty values do not filter.
 
@@ -548,6 +604,7 @@ def filter_views(
     min_success         : Başarı at least this; rows without a value are dropped
     one_pct             : "yes" reached 1%, "no" did not
     outcome             : good | mixed | bad (row colour) | open (still running)
+    level               : swing | pct (how the Telegram TP/SL was built)
     """
     start = _parse_day(date_from)
     end = _parse_day(date_to)
@@ -555,6 +612,7 @@ def filter_views(
     side = (direction or "").strip().upper()
     one = (one_pct or "").strip().lower()
     kind = (outcome or "").strip().lower()
+    mode = (level or "").strip().lower()
 
     out: list[dict[str, Any]] = []
     for v in views:
@@ -566,6 +624,8 @@ def filter_views(
         if wanted and not any(w in v["contract"].upper() for w in wanted):
             continue
         if side in ("AL", "SAT") and v["direction"] != side:
+            continue
+        if mode in ("swing", "pct") and v.get("level_mode") != mode:
             continue
         if min_success is not None:
             if v["success_pct"] is None or float(v["success_pct"]) < min_success:
@@ -582,11 +642,22 @@ def filter_views(
     return out
 
 
-def summarize(views: list[dict[str, Any]]) -> dict[str, int]:
+def summarize(views: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counts for the rows currently shown.
+
+    ``success_rate`` is the share of closed signals (TP or stop) that reached
+    the Telegram TP. Open signals stay in ``total`` and out of the rate.
+    """
+    wins = sum(1 for v in views if v["status"] == "tp")
+    losses = sum(1 for v in views if v["status"] == "sl")
+    decided = wins + losses
     return {
         "total": len(views),
         "open": sum(1 for v in views if v["status"] == "open"),
         "good": sum(1 for v in views if v["row_class"] == "good"),
         "mixed": sum(1 for v in views if v["row_class"] == "mixed"),
         "bad": sum(1 for v in views if v["row_class"] == "bad"),
+        "wins": wins,
+        "decided": decided,
+        "success_rate": round(wins / decided * 100, 1) if decided else None,
     }

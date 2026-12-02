@@ -7,9 +7,12 @@ import pandas as pd
 from app.services import viop_perf
 from app.services.viop_perf import (
     evaluate_signal,
+    filter_views,
     in_check_window,
+    level_mode_from_config,
     row_outcome,
     signal_view,
+    summarize,
 )
 
 SIGNAL_AT = datetime(2026, 11, 25, 12, 0)
@@ -126,6 +129,35 @@ def test_update_skips_outside_window_without_touching_anything():
     assert out == {"skipped": "window", "checked": 0}
 
 
+def test_level_mode_reads_the_alarm_exit_setting():
+    assert level_mode_from_config({"pine_input_overrides": {"exitMode": "Swing RR"}}) == "swing"
+    assert level_mode_from_config({"pine_input_overrides": {"exitMode": "Percent"}}) == "pct"
+    assert level_mode_from_config({"pine_input_overrides": {}}) == ""
+    assert level_mode_from_config(None) == ""
+
+
+def test_success_rate_is_tp_over_closed_and_follows_the_filter():
+    views = [
+        {"status": "tp", "row_class": "good", "level_mode": "swing", "contract": "PETKM",
+         "direction": "AL", "iso": "2026-11-30T10:00", "success_pct": 80, "reached_1pct": True},
+        {"status": "sl", "row_class": "bad", "level_mode": "swing", "contract": "KRDMD",
+         "direction": "AL", "iso": "2026-11-30T16:30", "success_pct": 80, "reached_1pct": False},
+        {"status": "open", "row_class": "", "level_mode": "pct", "contract": "AEFES",
+         "direction": "AL", "iso": "2026-12-01T12:30", "success_pct": 70, "reached_1pct": False},
+        {"status": "tp", "row_class": "good", "level_mode": "pct", "contract": "DOAS",
+         "direction": "AL", "iso": "2026-12-01T14:00", "success_pct": 90, "reached_1pct": True},
+    ]
+    all_rows = summarize(views)
+    assert all_rows["total"] == 4
+    assert all_rows["wins"] == 2 and all_rows["decided"] == 3
+    assert all_rows["success_rate"] == round(2 / 3 * 100, 1)
+    # The open signal is not a win and not a loss.
+    swing = summarize(filter_views(views, level="swing"))
+    assert swing["total"] == 2 and swing["wins"] == 1 and swing["decided"] == 2
+    assert swing["success_rate"] == 50.0
+    assert summarize([views[2]])["success_rate"] is None
+
+
 def test_row_outcome_colours():
     assert row_outcome("tp", True) == {"row": "good", "one_pct": "good", "result": "good"}
     # A 1% move while the trade is still open colours only the %1 cell.
@@ -172,6 +204,7 @@ def test_record_and_view_round_trip_with_dedupe():
                 custom_source_universe="viop",
                 results=[row],
                 success_pct=83,
+                level_mode="Swing RR",
             )
             assert viop_perf.record_viop_signals(**kwargs) == 1
             # Same bar again (catch-up / repeat send) must not add a second row.
@@ -196,6 +229,8 @@ def test_record_and_view_round_trip_with_dedupe():
             viop_perf.SessionLocal = original
             engine.dispose()
     assert sig.signal_at == datetime(2026, 11, 16, 10, 30)
+    assert sig.level_mode == "swing"
+    assert view["level_label"] == "Swing"
     assert view["contract"] == "TRALT"
     assert view["direction"] == "SAT"
     assert (view["date"], view["time"]) == ("16.11.2026", "10:30")
