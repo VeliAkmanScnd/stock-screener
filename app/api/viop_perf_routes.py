@@ -58,11 +58,13 @@ class _Filters:
         }
 
 
-def _all_views(db: Session, user: User) -> list[dict]:
-    q = db.query(ViopSignal)
-    if user.role != "admin":
-        q = q.filter(ViopSignal.user_id == user.id)
-    rows = q.order_by(ViopSignal.signal_at.desc(), ViopSignal.id.desc()).all()
+def _all_views(db: Session, _user: User) -> list[dict]:
+    """Every logged-in user sees the same signals as admin."""
+    rows = (
+        db.query(ViopSignal)
+        .order_by(ViopSignal.signal_at.desc(), ViopSignal.id.desc())
+        .all()
+    )
     backfill_level_modes(rows, db)
     return [signal_view(r) for r in rows]
 
@@ -119,7 +121,7 @@ def delete_viop_signal(
     user: User = Depends(get_current_user),
 ):
     row = db.query(ViopSignal).filter(ViopSignal.id == signal_id).first()
-    if row is None or (user.role != "admin" and row.user_id != user.id):
+    if row is None or user.role != "admin":
         raise HTTPException(404, "Kayıt bulunamadı")
     db.delete(row)
     db.commit()
