@@ -45,6 +45,32 @@ def timeframe_seconds(timeframe: str) -> int:
     return TIMEFRAME_SECONDS.get((timeframe or "1d").strip().lower(), 86400)
 
 
+def median_bar_seconds(index: Any) -> float | None:
+    """Typical spacing between bars in seconds (median, so weekend gaps do not skew it)."""
+    try:
+        idx = pd.DatetimeIndex(index)
+    except (TypeError, ValueError):
+        return None
+    if len(idx) < 3:
+        return None
+    steps = pd.Series(idx).diff().dropna().dt.total_seconds()
+    steps = steps[steps > 0]
+    if steps.empty:
+        return None
+    return float(steps.median())
+
+
+def bar_spacing_matches(index: Any, timeframe: str | None) -> bool:
+    """False when intraday bars arrive spaced like a longer timeframe (e.g. daily bars for a 3m request)."""
+    secs = timeframe_seconds(timeframe or "1d")
+    if secs >= 86400:
+        return True
+    step = median_bar_seconds(index)
+    if step is None:
+        return False
+    return step <= secs * 1.5
+
+
 def _to_market_ts(
     value: Any,
     *,

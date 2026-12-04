@@ -577,6 +577,18 @@ def fetch_ohlcv_one_backtest(
                 norm = _normalize_frame(frame) if frame is not None else None
                 if norm is None or len(norm) < 30:
                     continue
+                from app.services.bar_close import bar_spacing_matches, median_bar_seconds
+
+                if not bar_spacing_matches(norm.index, timeframe):
+                    logger.warning(
+                        "backtest %s %s: %s bar aralığı %s sn, istenen %s değil; atlandı",
+                        ticker,
+                        timeframe,
+                        interval,
+                        round(median_bar_seconds(norm.index) or 0),
+                        timeframe,
+                    )
+                    continue
                 span = _frame_span_days(norm)
                 # Short windows: keep 5m-resampled bars when they cover the ask.
                 if resample_rule and span >= min(want_days, 35):

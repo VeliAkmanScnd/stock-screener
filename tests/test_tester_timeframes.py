@@ -40,6 +40,21 @@ def test_short_feed_note_names_the_scanned_range_and_the_requested_start():
     assert coverage_note("3m", "40d", 39, start=start, end=end) == ""
 
 
+def test_daily_like_bars_are_rejected_for_an_intraday_request():
+    from app.services.bar_close import bar_spacing_matches, median_bar_seconds
+
+    # 130 bars over ~180 days: what a daily feed looks like, not 3m.
+    daily = pd.date_range("2026-06-08", periods=130, freq="B")
+    assert median_bar_seconds(daily) == 86400.0
+    assert bar_spacing_matches(daily, "3m") is False
+    assert bar_spacing_matches(daily, "1d") is True
+
+    three_min = pd.date_range("2026-11-20 00:00", periods=2000, freq="3min")
+    assert bar_spacing_matches(three_min, "3m") is True
+    # A 3m request that got 15m bars is also wrong.
+    assert bar_spacing_matches(pd.date_range("2026-11-20", periods=500, freq="15min"), "3m") is False
+
+
 def test_seven_minute_bars_come_out_on_a_7_minute_grid():
     idx = pd.date_range("2026-10-13 10:00", periods=120, freq="1min")
     frame = pd.DataFrame(

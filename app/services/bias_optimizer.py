@@ -1313,6 +1313,13 @@ def chart_from_frame(
     )
 
 
+def _bar_step_minutes(df: Any) -> float | None:
+    from app.services.bar_close import median_bar_seconds
+
+    secs = median_bar_seconds(df.index) if df is not None and len(df) else None
+    return None if secs is None else round(secs / 60.0, 2)
+
+
 def load_backtest_frame(symbol: str, timeframe: str, period: str):
     from app.services.borsapy_client import fetch_ohlcv_one_backtest
     from app.services.fx_data import is_fx_pair
@@ -1323,7 +1330,10 @@ def load_backtest_frame(symbol: str, timeframe: str, period: str):
     universe = "fx" if is_fx_pair(raw) else "viop"
     df = fetch_ohlcv_one_backtest(raw, timeframe, period=period)
     if df is None or df.empty:
-        raise RuntimeError(f"{display} için TradingView verisi alınamadı")
+        raise RuntimeError(
+            f"{display} için {timeframe} verisi alınamadı: TradingView bu periyotta "
+            "mum vermedi veya gelen mumların aralığı istenen periyotla uyuşmadı."
+        )
     df = drop_unclosed_bar(df, timeframe, universe=universe)
     df = prepare_backtest_ohlcv(df)
     want_days = backtest_period_days(period)
@@ -1927,6 +1937,7 @@ def run_bias_optimize(
         "sampling": sampling,
         "refine": plan,
         "scan_range": scan_range_text(start, end),
+        "bar_step_min": _bar_step_minutes(df),
         "requested_days": backtest_period_days(period),
         "actual_days": span_days,
         "coverage_ok": coverage_ok(period, span_days),
@@ -2140,6 +2151,7 @@ def run_bias_optimize(
         "sampling": sampling,
         "refine": {**plan, "tour_stats": tour_stats},
         "scan_range": scan_range_text(start, end),
+        "bar_step_min": _bar_step_minutes(df),
         "requested_days": backtest_period_days(period),
         "actual_days": span_days,
         "coverage_ok": coverage_ok(period, span_days),

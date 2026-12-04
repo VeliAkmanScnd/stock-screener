@@ -179,6 +179,7 @@ def fetch_ohlcv_one_fx_backtest(
     period: str = "60d",
 ) -> pd.DataFrame | None:
     """Single-pair ICMARKETS history for Market Bias tester."""
+    from app.services.bar_close import bar_spacing_matches, median_bar_seconds
     from app.services.borsapy_client import (
         _borsapy_backtest_period,
         _normalize_frame,
@@ -282,6 +283,17 @@ def fetch_ohlcv_one_fx_backtest(
             frame = _resample_ohlcv(frame, rule, asof=asof)
         norm = _normalize_frame(frame) if frame is not None else None
         if norm is None or len(norm) < 30:
+            continue
+        if not bar_spacing_matches(norm.index, timeframe):
+            logger.warning(
+                "ICMARKETS %s %s: %s bar aralığı %s sn, istenen %s değil; atlandı (%d bar)",
+                clean,
+                timeframe,
+                interval,
+                round(median_bar_seconds(norm.index) or 0),
+                timeframe,
+                len(norm),
+            )
             continue
         try:
             span = max(0, int((norm.index[-1] - norm.index[0]).days))

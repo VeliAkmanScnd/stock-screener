@@ -553,7 +553,10 @@ function renderOptResults(payload, live) {
     const rangeBit = optLastPayload.scan_range
       ? optLastPayload.scan_range
       : `${optChartDate(optLastPayload.from)} → ${optChartDate(optLastPayload.to)}`;
-    hint.textContent = `Taranan aralık: ${rangeBit} · ${optLastPayload.bars || 0} bar${coverBit} · ${comboBit} · ${passed} eşik geçti${liveBit}`;
+    const stepBit =
+      optLastPayload.bar_step_min != null ? ` (ortalama ${optLastPayload.bar_step_min} dk aralık)` : "";
+    const tfBit = optLastPayload.timeframe ? `${optLastPayload.timeframe} · ` : "";
+    hint.textContent = `${tfBit}Taranan aralık: ${rangeBit} · ${optLastPayload.bars || 0} bar${stepBit}${coverBit} · ${comboBit} · ${passed} eşik geçti${liveBit}`;
     hint.classList.toggle("error", optLastPayload.coverage_ok === false);
   }
   const coverEl = document.querySelector("#optCoverageWarn");
