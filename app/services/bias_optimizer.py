@@ -2200,7 +2200,105 @@ def cancel_optimize_job(job_id: str) -> dict[str, Any] | None:
         return job_to_dict(job)
 
 
-def start_optimize_job(body: dict[str, Any]) -> str:
+def _hist_num(val: Any) -> float:
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else -1e18
+    except (TypeError, ValueError):
+        return -1e18
+
+
+def trim_results_for_history(
+    results: list[dict[str, Any]] | None,
+    *,
+    min_keep: int = 100,
+    top_fraction: float = 0.10,
+) -> list[dict[str, Any]]:
+    """Keep the best 10% of tester results (at least 100) ranked by PF and WR."""
+    if not results:
+        return []
+    keep = max(int(min_keep), math.ceil(len(results) * float(top_fraction)))
+    ranked = sorted(
+        results,
+        key=lambda r: (
+            1 if r.get("passed") else 0,
+            _hist_num(r.get("profit_factor")),
+            _hist_num(r.get("win_rate")),
+            _hist_num(r.get("net_profit_pct")),
+        ),
+        reverse=True,
+    )
+    return ranked[:keep]
+
+
+def save_optimize_history(user_id: int, result: dict[str, Any]) -> int | None:
+    """Persist the top 10% (min 100) combos of a finished tester run."""
+    rows = result.get("results") or []
+    if not rows:
+        return None
+    kept = trim_results_for_history(rows)
+    if not kept:
+        return None
+    top = kept[0]
+    payload = json_safe(
+        {
+            "symbol": result.get("symbol") or "",
+            "timeframe": result.get("timeframe") or "15m",
+            "period": result.get("period") or "60d",
+            "bars": result.get("bars") or 0,
+            "from": result.get("from") or "",
+            "to": result.get("to") or "",
+            "filters": result.get("filters") or {},
+            "tested": int(result.get("tested") or result.get("combo_count") or 0),
+            "passed": int(result.get("passed") or 0),
+            "combo_count": int(result.get("combo_count") or result.get("tested") or 0),
+            "grid_size": int(result.get("grid_size") or 0),
+            "sampling": result.get("sampling"),
+            "refine": result.get("refine"),
+            "requested_days": result.get("requested_days"),
+            "actual_days": result.get("actual_days"),
+            "coverage_ok": result.get("coverage_ok"),
+            "coverage_note": result.get("coverage_note"),
+            "reference": result.get("reference"),
+            "cancelled": bool(result.get("cancelled")),
+            "saved_count": len(kept),
+            "total_results": len(rows),
+            "results": kept,
+        }
+    )
+    import json
+
+    from app.database import OptimizeHistory, SessionLocal
+
+    db = SessionLocal()
+    try:
+        rec = OptimizeHistory(
+            user_id=int(user_id or 0),
+            symbol=str(payload["symbol"])[:32],
+            timeframe=str(payload["timeframe"])[:16],
+            period=str(payload["period"])[:16],
+            tested=int(payload["tested"]),
+            passed=int(payload["passed"]),
+            saved_count=len(kept),
+            best_wr=float(top["win_rate"]) if top.get("win_rate") is not None else None,
+            best_pf=float(top["profit_factor"]) if top.get("profit_factor") is not None else None,
+            best_profit=float(top["net_profit_pct"]) if top.get("net_profit_pct") is not None else None,
+            cancelled=bool(payload["cancelled"]),
+            payload_json=json.dumps(payload, ensure_ascii=False),
+        )
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+        return int(rec.id)
+    except Exception:
+        db.rollback()
+        logger.exception("Tester geçmişi kaydedilemedi")
+        return None
+    finally:
+        db.close()
+
+
+def start_optimize_job(body: dict[str, Any], *, user_id: int = 0) -> str:
     grid = build_grid(body)
     combo_budget(body, grid_space(grid))
     from app.services.optimize_review import review_is_running
@@ -2272,6 +2370,9 @@ def start_optimize_job(body: dict[str, Any]) -> str:
             )
             if result.get("cancelled") or should_stop():
                 result["cancelled"] = True
+                hist_id = save_optimize_history(user_id, result)
+                if hist_id is not None:
+                    result["history_id"] = hist_id
                 _update(
                     status="cancelled",
                     phase="cancelled",
@@ -2279,6 +2380,9 @@ def start_optimize_job(body: dict[str, Any]) -> str:
                     result=result,
                 )
             else:
+                hist_id = save_optimize_history(user_id, result)
+                if hist_id is not None:
+                    result["history_id"] = hist_id
                 _update(status="done", progress=100, phase="done", message="Tamamlandı", result=result)
         except OptimizeCancelled:
             _update(status="cancelled", phase="cancelled", message="Durduruldu")

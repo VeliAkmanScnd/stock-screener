@@ -1369,6 +1369,37 @@
           </table>
         </div>
       </section>
+      <section class="card" id="optHistoryCard">
+        <div class="track-list-head">
+          <div>
+            <h2>Önceki tester sonuçları</h2>
+            <p class="hint">Her testten PF ve WR’e göre en iyi %10 (en az 100 set) saklanır. Aç dediğinizde sonuçlar üstteki tabloya yüklenir ve Grafik butonuyla grafikleri görebilirsiniz.</p>
+          </div>
+          <div class="track-list-actions">
+            <button type="button" class="btn secondary btn-sm" id="btnOptHistoryReload">Yenile</button>
+          </div>
+        </div>
+        <p class="auth-status" id="optHistoryStatus"></p>
+        <div class="table-wrap">
+          <table class="scheduled-scans-table" id="optHistoryTable">
+            <thead>
+              <tr>
+                <th>Tarih</th>
+                <th>Sembol</th>
+                <th>Periyot</th>
+                <th>Süre</th>
+                <th>Geçen / Denenen</th>
+                <th>Saklanan</th>
+                <th>En iyi WR / PF</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="optHistoryBody">
+              <tr class="empty"><td colspan="8">Henüz kayıtlı tester sonucu yok.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <main class="calc-panel hidden" id="viopPanel">
@@ -1568,6 +1599,6 @@
   <script src="/static/js/perf_viop.js?v=8"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
-  <script src="/static/js/optimize.js?v=40"></script>
+  <script src="/static/js/optimize.js?v=41"></script>
 </body>
 </html>

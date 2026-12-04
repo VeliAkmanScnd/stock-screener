@@ -1107,12 +1107,14 @@ function finishOptJob(job) {
     if (payload.results?.length) {
       renderOptResults(payload);
       optStatus(`Tarama durduruldu. ${tested} set denendi.`, "ok");
+      loadOptHistory();
     } else {
       optStatus("Tarama durduruldu.", "error");
     }
     return;
   }
   renderOptResults(payload);
+  loadOptHistory();
   let msg = passed
     ? `${passed} set eşikleri geçti.`
     : "Eşik geçen set yok; tabloda en yakın sonuçlar var.";
@@ -1746,9 +1748,103 @@ async function stopOptReview() {
   }
 }
 
+function optHistoryStatus(msg, kind) {
+  const el = document.querySelector("#optHistoryStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("ok", kind === "ok");
+  el.classList.toggle("error", kind === "error");
+}
+
+function fmtOptHistoryDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function renderOptHistory(rows) {
+  const body = document.querySelector("#optHistoryBody");
+  if (!body) return;
+  if (!rows || !rows.length) {
+    body.innerHTML = '<tr class="empty"><td colspan="8">Henüz kayıtlı tester sonucu yok.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows
+    .map((r) => {
+      const wr = r.best_wr != null ? `%${Number(r.best_wr).toFixed(1)}` : "—";
+      const pf = r.best_pf != null ? Number(r.best_pf).toFixed(2) : "—";
+      const cancelBit = r.cancelled ? " (durduruldu)" : "";
+      return `<tr>
+        <td>${optEsc(fmtOptHistoryDate(r.created_at))}</td>
+        <td><strong>${optEsc(r.symbol)}</strong></td>
+        <td>${optEsc(r.timeframe)}</td>
+        <td>${optEsc(r.period)}</td>
+        <td>${fmtOptInt(r.passed)} / ${fmtOptInt(r.tested)}${cancelBit}</td>
+        <td>${fmtOptInt(r.saved_count)}</td>
+        <td>${wr} · PF ${pf}</td>
+        <td class="opt-history-actions">
+          <button type="button" class="btn secondary btn-sm" data-opt-hist-open="${r.id}">Aç</button>
+          <button type="button" class="btn secondary btn-sm" data-opt-hist-del="${r.id}" title="Kaydı sil">Sil</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function loadOptHistory() {
+  try {
+    const res = await apiFetch("/api/optimize/history");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Geçmiş yüklenemedi");
+    renderOptHistory(data.history || []);
+  } catch (err) {
+    optHistoryStatus(err.message || "Geçmiş yüklenemedi", "error");
+  }
+}
+
+async function openOptHistory(id) {
+  optHistoryStatus("Kayıtlı sonuç yükleniyor…");
+  try {
+    const res = await apiFetch(`/api/optimize/history/${id}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Kayıt yüklenemedi");
+    const payload = data.payload || {};
+    optLastJobId = null;
+    renderOptResults(payload);
+    optHistoryStatus("");
+    optStatus(
+      `${payload.symbol || ""} (${payload.timeframe || ""} · ${payload.period || ""}) kayıtlı sonuçları yüklendi (${payload.results?.length || 0} set). Grafik butonuyla grafikleri görebilirsiniz.`,
+      "ok",
+    );
+    document.querySelector("#optResultTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    optHistoryStatus(err.message || "Kayıt yüklenemedi", "error");
+  }
+}
+
+async function deleteOptHistory(id) {
+  try {
+    const res = await apiFetch(`/api/optimize/history/${id}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Silinemedi");
+    optHistoryStatus("Kayıt silindi.", "ok");
+    await loadOptHistory();
+  } catch (err) {
+    optHistoryStatus(err.message || "Silinemedi", "error");
+  }
+}
+
 async function onOptTabShown() {
   await loadOptContracts();
   await loadOptPresets();
+  await loadOptHistory();
   syncOptAxisUi();
   try {
     await loadOptReview();
@@ -1769,6 +1865,21 @@ function initOptimize() {
   document.querySelector(".opt-results-table thead")?.addEventListener("click", onOptSortClick);
   document.querySelector("#btnOptExportCsv")?.addEventListener("click", () => exportOptResults("csv"));
   document.querySelector("#btnOptExportXml")?.addEventListener("click", () => exportOptResults("xml"));
+  document.querySelector("#btnOptHistoryReload")?.addEventListener("click", () => {
+    optHistoryStatus("");
+    loadOptHistory();
+  });
+  document.querySelector("#optHistoryBody")?.addEventListener("click", (e) => {
+    const openBtn = e.target.closest("[data-opt-hist-open]");
+    if (openBtn) {
+      openOptHistory(openBtn.getAttribute("data-opt-hist-open"));
+      return;
+    }
+    const delBtn = e.target.closest("[data-opt-hist-del]");
+    if (delBtn) {
+      deleteOptHistory(delBtn.getAttribute("data-opt-hist-del"));
+    }
+  });
   bindOptChartLightDismiss(document.querySelector("#optChartDialog"));
   document.querySelector("#btnOptRefFromGrid")?.addEventListener("click", fillOptRefFromGrid);
   document.querySelector("#optPeriod")?.addEventListener("change", syncOptPeriodHint);

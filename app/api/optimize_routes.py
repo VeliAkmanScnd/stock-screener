@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.auth_deps import get_current_user, get_current_user_light
-from app.database import OptimizePreset, User, get_db
+from app.database import OptimizeHistory, OptimizePreset, User, get_db
 from app.services.alarm_service import list_viop_pay_contracts
 from app.services.fx_data import list_fx_tester_contracts
 from app.services.borsapy_client import tradingview_auth_configured
@@ -123,7 +123,7 @@ def optimize_plan(body: OptimizePlanBody, _user: User = Depends(get_current_user
 
 
 @router.post("/bias")
-def start_bias_optimize(body: OptimizeBody, _user: User = Depends(get_current_user_light)):
+def start_bias_optimize(body: OptimizeBody, user: User = Depends(get_current_user_light)):
     from app.services.bias_optimizer import start_optimize_job
     from app.services.borsapy_client import is_borsapy_available
 
@@ -132,7 +132,7 @@ def start_bias_optimize(body: OptimizeBody, _user: User = Depends(get_current_us
     if not tradingview_auth_configured():
         raise HTTPException(400, "TradingView sessionid / sessionid_sign .env içinde yok")
     try:
-        job_id = start_optimize_job(body.model_dump())
+        job_id = start_optimize_job(body.model_dump(), user_id=int(user.id))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except RuntimeError as exc:
@@ -315,3 +315,68 @@ def email_optimize_review(db: Session = Depends(get_db), _user: User = Depends(g
     except RuntimeError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "run_id": payload["id"], **result}
+
+
+def _history_summary(row: OptimizeHistory) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "symbol": row.symbol or "",
+        "timeframe": row.timeframe or "",
+        "period": row.period or "",
+        "tested": int(row.tested or 0),
+        "passed": int(row.passed or 0),
+        "saved_count": int(row.saved_count or 0),
+        "best_wr": row.best_wr,
+        "best_pf": row.best_pf,
+        "best_profit": row.best_profit,
+        "cancelled": bool(row.cancelled),
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _owned_history(db: Session, history_id: int, user: User) -> OptimizeHistory:
+    q = db.query(OptimizeHistory).filter(OptimizeHistory.id == history_id)
+    if user.role != "admin":
+        q = q.filter(OptimizeHistory.user_id == user.id)
+    row = q.first()
+    if not row:
+        raise HTTPException(404, "Kayıtlı test bulunamadı")
+    return row
+
+
+@router.get("/history")
+def list_optimize_history(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    q = db.query(OptimizeHistory)
+    if user.role != "admin":
+        q = q.filter(OptimizeHistory.user_id == user.id)
+    rows = q.order_by(OptimizeHistory.created_at.desc(), OptimizeHistory.id.desc()).limit(100).all()
+    return {"history": [_history_summary(r) for r in rows]}
+
+
+@router.get("/history/{history_id}")
+def get_optimize_history(
+    history_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    row = _owned_history(db, history_id, user)
+    try:
+        payload = json.loads(row.payload_json or "{}")
+    except json.JSONDecodeError:
+        payload = {}
+    return {"item": _history_summary(row), "payload": payload}
+
+
+@router.delete("/history/{history_id}")
+def delete_optimize_history(
+    history_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    row = _owned_history(db, history_id, user)
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
