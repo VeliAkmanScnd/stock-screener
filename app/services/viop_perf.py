@@ -631,7 +631,7 @@ def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
     notice = sig.status == "notification"
     end = sig.closed_at or now
     days = None if notice else max(1, (end.date() - sig.signal_at.date()).days + 1)
-    outcome = {"row": "", "one_pct": "", "result": ""} if notice else row_outcome(
+    outcome = {"row": "notice", "one_pct": "", "result": ""} if notice else row_outcome(
         sig.status, bool(sig.reached_1pct)
     )
     is_open = sig.status == "open"

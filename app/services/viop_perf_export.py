@@ -45,11 +45,13 @@ _FILL_RGB = {
     "good": "FFC6EFCE",
     "mixed": "FFF4B183",
     "bad": "FFFFC7CE",
+    "notice": "FFE7E6E6",
 }
 _TEXT_RGB = {
     "good": "FF006100",
     "mixed": "FF5C2A00",
     "bad": "FF9C0006",
+    "notice": "FF595959",
 }
 
 # Custom number formats.

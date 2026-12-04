@@ -233,7 +233,7 @@ def test_stop_pct_shows_only_the_loss_and_notices_skip_the_rate():
     stopped.status = "notification"
     notice = signal_view(stopped, now=SIGNAL_AT)
     assert notice["max_change_pct"] is None and notice["days"] is None
-    assert notice["reached_1pct"] is False and notice["row_class"] == ""
+    assert notice["reached_1pct"] is False and notice["row_class"] == "notice"
 
 
 def test_stacked_signal_is_reclassified_as_a_notification():

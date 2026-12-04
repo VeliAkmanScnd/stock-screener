@@ -2913,6 +2913,7 @@ dialog::backdrop {
 .viop-perf-swatch.is-good { background: #c6efce; }
 .viop-perf-swatch.is-mixed { background: #f4b183; }
 .viop-perf-swatch.is-bad { background: #ffc7ce; }
+.viop-perf-swatch.is-notice { background: #d9d9d9; }
 
 .viop-perf-table {
   width: 100%;
@@ -2996,6 +2997,8 @@ dialog::backdrop {
 .viop-perf-table tr.is-good td { background: #c6efce; color: #006100; }
 .viop-perf-table tr.is-mixed td { background: #f4b183; color: #5c2a00; }
 .viop-perf-table tr.is-bad td { background: #ffc7ce; color: #9c0006; }
+.viop-perf-table tr.is-notice td { background: #d9d9d9; color: #595959; }
+.viop-perf-table tr.is-notice td.viop-perf-del { background: #d9d9d9; }
 
 /* The two outcome columns carry colour only, as in the sheet: they do not
    inherit the row colour, so a stopped row keeps them blank. */

@@ -36,7 +36,7 @@ function viopPerfSuccess(v) {
   return String(Number(Number(v).toFixed(2)));
 }
 
-const VIOP_PERF_ROW_CLASS = { good: "is-good", mixed: "is-mixed", bad: "is-bad" };
+const VIOP_PERF_ROW_CLASS = { good: "is-good", mixed: "is-mixed", bad: "is-bad", notice: "is-notice" };
 const VIOP_PERF_FLAG_CLASS = { good: "is-good", bad: "is-bad" };
 
 function viopPerfRowHtml(r) {
@@ -98,6 +98,7 @@ function viopPerfRenderSummary(summary) {
   set("#viopPerfCntMixed", summary?.mixed);
   set("#viopPerfCntBad", summary?.bad);
   set("#viopPerfCntOpen", summary?.open);
+  set("#viopPerfCntNotice", summary?.notices);
 }
 
 async function loadViopPerf() {
