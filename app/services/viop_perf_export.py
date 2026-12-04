@@ -23,6 +23,7 @@ _COLUMNS = (
     ("SL", 10),
     ("Güncel Fiyat", 13),
     ("Max Değişim %", 15),
+    ("Stop %", 10),
     ("Süre", 9),
     ("%1 Kar", 9),
     ("Poz Sonucu", 12),
@@ -35,6 +36,7 @@ _STATUS_LABELS = {
     "tp": "TP",
     "sl": "Stop",
     "reverse": "Reverse",
+    "notification": "Bildirim",
     "expired": "Süresi doldu",
 }
 
@@ -159,7 +161,12 @@ def _row_cells(view: dict[str, Any], styles: _Styles) -> list[tuple[Any, int]]:
         result_text = "Stop"
     if view.get("status") == "reverse":
         result_text = "Reverse"
+    if view.get("status") == "notification":
+        result_text = "Bildirim"
     success = view["success_pct"]
+    max_pct = view.get("max_change_pct")
+    stop_pct = view.get("stop_pct")
+    days = view.get("days")
     return [
         (_excel_serial(when.date()), st(row, _FMT_DATE)),
         ((when.hour * 60 + when.minute) / 1440.0, st(row, _FMT_TIME)),
@@ -171,8 +178,9 @@ def _row_cells(view: dict[str, Any], styles: _Styles) -> list[tuple[Any, int]]:
         (num(view["tp"]), st(row)),
         (num(view["sl"]), st(row)),
         (num(view["current"]), st(row)),
-        (view["max_change_pct"] / 100.0, st(row, _FMT_PCT)),
-        (int(view["days"]), st(row, _FMT_DAYS)),
+        (None if max_pct is None else max_pct / 100.0, st(row, _FMT_PCT)),
+        (None if stop_pct is None else stop_pct / 100.0, st(row, _FMT_PCT)),
+        (None if days is None else int(days), st(row, _FMT_DAYS)),
         (one_text, st(one, f=font if one else "normal")),
         (result_text, st(res, f=font if res else "normal")),
         (view["source"] or None, st(row)),

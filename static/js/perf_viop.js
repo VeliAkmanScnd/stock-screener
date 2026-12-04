@@ -51,9 +51,19 @@ function viopPerfRowHtml(r) {
         ? "Stop oldu"
         : r.status === "reverse"
           ? "Ters sinyal gelince kapatıldı"
-          : "";
+          : r.status === "notification"
+            ? "Açık pozisyon varken geldi, pozisyon açılmadı"
+            : "";
   const resText =
-    r.status === "tp" ? "TP" : r.status === "sl" ? "Stop" : r.status === "reverse" ? "Reverse" : "";
+    r.status === "tp"
+      ? "TP"
+      : r.status === "sl"
+        ? "Stop"
+        : r.status === "reverse"
+          ? "Reverse"
+          : r.status === "notification"
+            ? "Bildirim"
+            : "";
   const title = r.source ? ` title="${viopPerfEsc(r.source)}"` : "";
   return `<tr class="${rowCls}"${title}>
     <td>${viopPerfEsc(r.date)}</td>
@@ -67,7 +77,8 @@ function viopPerfRowHtml(r) {
     <td>${viopPerfEsc(viopPerfPrice(r.sl))}</td>
     <td>${viopPerfEsc(viopPerfPrice(r.current))}</td>
     <td>${viopPerfEsc(viopPerfPct(r.max_change_pct))}</td>
-    <td>${viopPerfEsc(r.days)} Gün</td>
+    <td>${r.status === "sl" ? viopPerfEsc(viopPerfPct(r.stop_pct)) : ""}</td>
+    <td>${r.days == null ? "" : `${viopPerfEsc(r.days)} Gün`}</td>
     <td class="viop-perf-flag ${oneCls}" title="${viopPerfEsc(oneTitle)}">${r.reached_1pct ? "Evet" : ""}</td>
     <td class="viop-perf-flag ${resCls}" title="${viopPerfEsc(resTitle)}">${resText}</td>
     <td class="viop-perf-del">${
@@ -107,13 +118,13 @@ async function loadViopPerf() {
       const msg = data.total_all
         ? "Filtreye uyan sinyal yok."
         : "Henüz VIOP sinyali yok.";
-      body.innerHTML = `<tr class="empty"><td colspan="15">${msg}</td></tr>`;
+      body.innerHTML = `<tr class="empty"><td colspan="16">${msg}</td></tr>`;
       return;
     }
     body.innerHTML = rows.map(viopPerfRowHtml).join("");
   } catch (err) {
     if (seq !== viopPerfLoadSeq) return;
-    body.innerHTML = `<tr class="empty"><td colspan="15">${viopPerfEsc(err.message)}</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="16">${viopPerfEsc(err.message)}</td></tr>`;
   }
 }
 
@@ -150,10 +161,13 @@ function viopPerfRate(summary) {
 function viopPerfRenderCount(shown, total, summary) {
   const el = document.querySelector("#viopPerfCount");
   if (!el) return;
-  const count = shown === total ? `${total} sinyal` : `${shown} / ${total} sinyal`;
-  el.textContent = `${count} · ${viopPerfRate(summary)}`;
+  const signals = summary?.signals ?? shown;
+  const notices = Number(summary?.notices || 0);
+  const count = shown === total ? `${signals} sinyal` : `${shown} / ${total} satır`;
+  const noticeBit = notices ? ` · ${notices} bildirim` : "";
+  el.textContent = `${count}${noticeBit} · ${viopPerfRate(summary)}`;
   el.title =
-    "Başarı, ekrandaki kapanmış sinyallerden Telegram TP fiyatına gelenlerin oranıdır. Açık sinyaller orana girmez.";
+    "Başarı, ekrandaki kapanmış işlemlerden Telegram TP fiyatına gelenlerin oranıdır. Açık işlemler ve bildirimler orana girmez.";
 }
 
 function clearViopPerfFilters() {

@@ -575,6 +575,49 @@ def _execute_scheduled_scan(
                 reverse_exit=reverse_exit_enabled(config),
             )
 
+        def _telegram_ready() -> bool:
+            return bool(
+                telegram_configured()
+                or (getattr(sched, "telegram_to", None) or "").strip()
+                or (getattr(sched, "telegram_bot_token", None) or "").strip()
+            )
+
+        def _send_notice(item: dict, direction: str, conflict: str) -> bool:
+            """Tell Telegram the signal was skipped, and store it as a notification."""
+            from app.services.telegram_service import send_telegram_viop_notice
+            from app.services.viop_perf import level_mode_from_config, record_viop_signals
+
+            try:
+                sent = send_telegram_viop_notice(
+                    symbol=str(item.get("symbol") or ""),
+                    price=float(item.get("price") or 0),
+                    direction=direction,
+                    reason=conflict,
+                    timeframe=str(config.get("timeframe") or ""),
+                    scan_name=sched.name,
+                    signals=item.get("signals") if isinstance(item.get("signals"), dict) else None,
+                    extra_chat_ids=getattr(sched, "telegram_to", None),
+                    bot_token=getattr(sched, "telegram_bot_token", None),
+                )
+            except Exception:
+                logger.exception("VIOP bildirim gönderilemedi: %s %s", item.get("symbol"), direction)
+                return False
+            if not sent:
+                return False
+            record_viop_signals(
+                scheduled_scan_id=int(sched.id),
+                user_id=int(sched.user_id),
+                source_label=str(sched.name or ""),
+                timeframe=str(config.get("timeframe") or ""),
+                universe=str(config.get("universe") or ""),
+                custom_source_universe=config.get("custom_source_universe"),
+                results=[item],
+                success_pct=config.get("success_pct"),
+                level_mode=level_mode_from_config(config),
+                status="notification",
+            )
+            return True
+
         def _on_match(row) -> None:
             item = {"symbol": row.symbol, "price": row.price, "signals": row.signals}
             symbol = str(row.symbol or "").strip().upper()
@@ -584,22 +627,17 @@ def _execute_scheduled_scan(
             direction = _direction(row.signals)
             if direction is None:
                 return
-            conflict = _viop_conflict(item, direction)
-            if conflict in ("same", "blocked"):
-                logger.info("VIOP sinyal atlandı (%s): %s %s", conflict, symbol, direction)
-                return
             key = (symbol, direction, price)
             if key in streamed:
                 return
             if repeat_prices.get((symbol, direction)) == price:
                 return
-            if not notify_telegram:
+            if not notify_telegram or not _telegram_ready():
                 return
-            if not (
-                telegram_configured()
-                or (getattr(sched, "telegram_to", None) or "").strip()
-                or (getattr(sched, "telegram_bot_token", None) or "").strip()
-            ):
+            conflict = _viop_conflict(item, direction)
+            if conflict in ("same", "blocked"):
+                if _send_notice(item, direction, conflict):
+                    streamed.add(key)
                 return
             try:
                 send_telegram_scan_result(
@@ -743,15 +781,18 @@ def _execute_scheduled_scan(
         telegram_sent_count = len(streamed)
         notify_telegram = bool(getattr(sched, "notify_telegram", True))
         pending_results = []
+        pending_notices: list[tuple[dict, str, str]] = []
         for item in list(payload.get("results") or []):
             symbol = str(item.get("symbol") or "").strip().upper()
             price = _price_key(item.get("price"))
             direction = _direction(item.get("signals"))
             if direction is None or price is None or (symbol, direction, price) in streamed:
                 continue
+            if repeat_prices.get((symbol, direction)) == price:
+                continue
             conflict = _viop_conflict(item, direction)
             if conflict in ("same", "blocked"):
-                logger.info("VIOP sinyal atlandı (%s): %s %s", conflict, symbol, direction)
+                pending_notices.append((item, direction, conflict))
                 continue
             item["_viop_conflict"] = conflict
             pending_results.append(item)
@@ -789,13 +830,24 @@ def _execute_scheduled_scan(
                         universe=str(payload.get("universe") or ""),
                         timeframe=str(payload.get("timeframe") or ""),
                     )
-                if match_count > 0 and not telegram_sent:
+                if match_count > 0 and not telegram_sent and not pending_notices:
                     notify_errors.append(
                         "telegram: eşleşme vardı ama mesaj üretilmedi (token/chat id kaydı veya fiyat)"
                     )
             except Exception as exc:
                 notify_errors.append(f"telegram: {exc}")
                 logger.exception("Telegram failed for schedule %s", scheduled_id)
+
+        if notify_telegram and pending_notices and _telegram_ready():
+            for item, direction, conflict in pending_notices:
+                symbol = str(item.get("symbol") or "").strip().upper()
+                price = _price_key(item.get("price"))
+                if price is None or (symbol, direction, price) in streamed:
+                    continue
+                if _send_notice(item, direction, conflict):
+                    streamed.add((symbol, direction, price))
+                    telegram_sent_count += 1
+                    telegram_sent = True
 
         notify_error = " | ".join(notify_errors) if notify_errors else None
         run_row.finished_at = _utc_now_naive()

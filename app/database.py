@@ -116,7 +116,10 @@ class ScanSignalLast(Base):
 class ViopSignal(Base):
     """One VIOP signal that went out on Telegram, tracked for the Performans VIOP tab.
 
-    Times are naive Europe/Istanbul wall-clock. Status: open | tp | sl | expired.
+    Times are naive Europe/Istanbul wall-clock.
+    Status: open | tp | sl | reverse | notification | expired.
+    ``notification`` is a signal that was not opened (a second same-direction
+    signal, or the opposite direction while reverse is off). It is not a trade.
     """
 
     __tablename__ = "viop_signals"

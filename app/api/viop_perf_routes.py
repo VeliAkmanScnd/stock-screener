@@ -13,6 +13,7 @@ from app.database import User, ViopSignal, get_db
 from app.services.viop_perf import (
     OUTCOME_FILTERS,
     backfill_level_modes,
+    reclassify_stacked_signals,
     filter_views,
     in_check_window,
     signal_view,
@@ -35,7 +36,7 @@ class _Filters:
         direction: str | None = Query(None, description="AL veya SAT"),
         min_success: float | None = Query(None, ge=0, le=100),
         one_pct: str | None = Query(None, pattern="^(yes|no)$"),
-        outcome: str | None = Query(None, description="good, mixed, bad veya open"),
+        outcome: str | None = Query(None, description="good, mixed, bad, open veya notification"),
         level: str | None = Query(None, pattern="^(swing|pct)$"),
     ) -> None:
         if outcome and outcome not in OUTCOME_FILTERS:
@@ -66,6 +67,13 @@ def _all_views(db: Session, _user: User) -> list[dict]:
         .all()
     )
     backfill_level_modes(rows, db)
+    if reclassify_stacked_signals(db):
+        db.expire_all()
+        rows = (
+            db.query(ViopSignal)
+            .order_by(ViopSignal.signal_at.desc(), ViopSignal.id.desc())
+            .all()
+        )
     return [signal_view(r) for r in rows]
 
 

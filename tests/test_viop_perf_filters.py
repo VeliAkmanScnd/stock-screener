@@ -89,7 +89,8 @@ def test_xlsx_has_styled_numeric_cells_and_colours():
     for title in ("Tarih", "Giriş Fiyatı", "Max Değişim %", "Poz Sonucu", "Alarm"):
         assert title in sheet
     assert "THYAO" in sheet and "ASELS" in sheet
-    assert 'autoFilter ref="A1:P6"' in sheet
+    assert 'autoFilter ref="A1:Q6"' in sheet
+    assert "Stop %" in sheet
     assert "Seviye" in sheet
     for rgb in ("FFC6EFCE", "FFF4B183", "FFFFC7CE"):
         assert rgb in styles

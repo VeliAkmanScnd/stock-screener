@@ -205,6 +205,122 @@ def test_open_position_blocks_the_other_side_unless_reverse_is_on():
             engine.dispose()
 
 
+def test_stop_pct_shows_only_the_loss_and_notices_skip_the_rate():
+    from app.database import ViopSignal
+
+    assert viop_perf.stop_loss_pct("AL", 100, 97) == -3.0
+    assert viop_perf.stop_loss_pct("SAT", 100, 103) == -3.0
+    assert viop_perf.stop_loss_pct("AL", 0, 1) is None
+    summary = summarize(
+        [
+            {"status": "tp", "row_class": "good"},
+            {"status": "sl", "row_class": "bad"},
+            {"status": "notification", "row_class": ""},
+            {"status": "open", "row_class": ""},
+        ]
+    )
+    assert summary["notices"] == 1 and summary["signals"] == 3
+    assert summary["decided"] == 2 and summary["success_rate"] == 50.0
+
+    stopped = ViopSignal(
+        user_id=1, symbol="SASA1!", direction="SAT", signal_at=SIGNAL_AT,
+        entry_price=1.45, tp_price=1.38, sl_price=1.52, status="sl", reached_1pct=False,
+    )
+    view = signal_view(stopped, now=SIGNAL_AT)
+    assert view["stop_pct"] == viop_perf.stop_loss_pct("SAT", 1.45, 1.52)
+    stopped.status = "tp"
+    assert signal_view(stopped, now=SIGNAL_AT)["stop_pct"] is None
+    stopped.status = "notification"
+    notice = signal_view(stopped, now=SIGNAL_AT)
+    assert notice["max_change_pct"] is None and notice["days"] is None
+    assert notice["reached_1pct"] is False and notice["row_class"] == ""
+
+
+def test_stacked_signal_is_reclassified_as_a_notification():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base, ScheduledScan, ViopSignal
+
+    with tempfile.TemporaryDirectory() as tmp:
+        engine = create_engine(f"sqlite:///{Path(tmp) / 't.db'}")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        db = Session()
+        try:
+            db.add(
+                ScheduledScan(
+                    id=9,
+                    user_id=1,
+                    name="kapali",
+                    config_json='{"pine_input_overrides": {"reverse_exit": false}}',
+                )
+            )
+            first = ViopSignal(
+                user_id=1, symbol="SASA1!", direction="SAT", signal_at=datetime(2026, 12, 2, 12, 30),
+                entry_price=1.48, tp_price=1.41, sl_price=1.52, status="tp",
+                closed_at=datetime(2026, 12, 2, 16, 0), reached_1pct=True,
+            )
+            second = ViopSignal(
+                user_id=1, symbol="SASA1!", direction="SAT", signal_at=datetime(2026, 12, 2, 13, 0),
+                entry_price=1.45, tp_price=1.38, sl_price=1.52, status="tp",
+                closed_at=datetime(2026, 12, 2, 16, 30), reached_1pct=True, max_change_pct=-4.8,
+            )
+            after = ViopSignal(
+                user_id=1, symbol="SASA1!", direction="SAT", signal_at=datetime(2026, 12, 2, 17, 0),
+                entry_price=1.40, tp_price=1.33, sl_price=1.47, status="open",
+            )
+            kept = ViopSignal(
+                user_id=1, symbol="YKBNK1!", direction="SAT", signal_at=datetime(2026, 12, 3, 18, 0),
+                entry_price=33.7, tp_price=33.0, sl_price=34.9, status="tp",
+                closed_at=datetime(2026, 12, 4, 11, 0),
+            )
+            db.add(
+                ViopSignal(
+                    user_id=1, symbol="YKBNK1!", direction="AL", signal_at=datetime(2026, 12, 3, 11, 15),
+                    entry_price=34.2, tp_price=34.9, sl_price=33.0, status="sl",
+                    closed_at=datetime(2026, 12, 4, 12, 0),
+                )
+            )
+            blocked = ViopSignal(
+                user_id=1, scheduled_scan_id=9, symbol="AKSEN1!", direction="SAT",
+                signal_at=datetime(2026, 12, 3, 16, 0),
+                entry_price=62.0, tp_price=60.0, sl_price=64.0, status="open",
+            )
+            db.add_all([first, second, after, kept, blocked])
+            db.add(
+                ViopSignal(
+                    user_id=1, scheduled_scan_id=9, symbol="AKSEN1!", direction="AL",
+                    signal_at=datetime(2026, 12, 3, 11, 0),
+                    entry_price=61.0, tp_price=63.0, sl_price=59.0, status="open",
+                    closed_at=datetime(2026, 12, 4, 10, 0),
+                )
+            )
+            db.commit()
+
+            assert viop_perf.reclassify_stacked_signals(db) == 2
+            db.expire_all()
+            assert db.get(ViopSignal, second.id).status == "notification"
+            assert db.get(ViopSignal, second.id).reached_1pct is False
+            assert db.get(ViopSignal, first.id).status == "tp"
+            assert db.get(ViopSignal, after.id).status == "open"
+            assert db.get(ViopSignal, kept.id).status == "tp"
+            assert db.get(ViopSignal, blocked.id).status == "notification"
+            assert viop_perf.reclassify_stacked_signals(db) == 0
+        finally:
+            db.close()
+            engine.dispose()
+
+
+def test_notice_card_is_not_a_trade_card():
+    from app.services.telegram_service import format_viop_notice_card
+
+    text = format_viop_notice_card("F_SASA1226", 1.45, "SAT", reason="same", timeframe="15m")
+    assert text.startswith("Bildirim")
+    assert "pozisyon açmaz" in text
+    assert "Kar AL" not in text and "Stop" not in text
+
+
 def test_row_outcome_colours():
     assert row_outcome("tp", True) == {"row": "good", "one_pct": "good", "result": "good"}
     # A 1% move while the trade is still open colours only the %1 cell.

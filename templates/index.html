@@ -472,7 +472,7 @@
         <div class="track-list-head">
           <div>
             <h2>Performans VIOP</h2>
-            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir; seans kapandıktan sonra kontrol yapılmaz. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. %1 ilerleme satırı boyamaz, yalnız %1 Kar hücresini yeşil yapar.</p>
+            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Açık pozisyon varken aynı yönde gelen ikinci sinyal ve reverse kapalıyken gelen ters sinyal pozisyon açmaz; bildirim olarak gider ve başarı oranına girmez. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. Stop % stop olunca girişe göre kaybı gösterir.</p>
           </div>
           <div class="track-list-actions">
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfClear">Filtreyi temizle</button>
@@ -504,6 +504,7 @@
                 <th>SL</th>
                 <th>Güncel Fiyat</th>
                 <th>Max Değişim %</th>
+                <th>Stop %</th>
                 <th>Süre</th>
                 <th>%1 Kar</th>
                 <th>Poz Sonucu</th>
@@ -537,6 +538,7 @@
                 <th></th>
                 <th></th>
                 <th></th>
+                <th></th>
                 <th>
                   <select id="viopPerfOnePct" aria-label="%1 kar filtresi">
                     <option value="">Tümü</option>
@@ -551,13 +553,14 @@
                     <option value="mixed">%1 sonra stop</option>
                     <option value="bad">Stop</option>
                     <option value="open">Açık</option>
+                    <option value="notification">Bildirim</option>
                   </select>
                 </th>
                 <th></th>
               </tr>
             </thead>
             <tbody id="viopPerfBody">
-              <tr class="empty"><td colspan="15">Henüz VIOP sinyali yok.</td></tr>
+              <tr class="empty"><td colspan="16">Henüz VIOP sinyali yok.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1558,7 +1561,7 @@
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
-  <script src="/static/js/perf_viop.js?v=6"></script>
+  <script src="/static/js/perf_viop.js?v=7"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
   <script src="/static/js/optimize.js?v=39"></script>

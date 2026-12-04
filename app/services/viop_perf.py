@@ -218,9 +218,12 @@ def record_viop_signals(
     results: list[dict] | None,
     success_pct: float | None = None,
     level_mode: str | None = None,
+    status: str = "open",
 ) -> int:
     """Store the VIOP signals in ``results``. Returns how many rows were added.
 
+    ``status="notification"`` records a signal that was not opened (already in a
+    position). Those rows are closed immediately and are not tracked for TP/SL.
     Safe to call twice for the same signal: a bar is stored once per
     alarm/contract/direction.
     """
@@ -234,6 +237,7 @@ def record_viop_signals(
         return 0
 
     tf = (timeframe or CHECK_TIMEFRAME).strip().lower()
+    notice = status == "notification"
     added = 0
     db = SessionLocal()
     try:
@@ -280,7 +284,8 @@ def record_viop_signals(
                     current_price=float(price),
                     max_change_pct=0.0,
                     reached_1pct=False,
-                    status="open",
+                    status="notification" if notice else "open",
+                    closed_at=signal_at if notice else None,
                 )
             )
             try:
@@ -594,6 +599,16 @@ def _round_price(value: float | None) -> float | None:
     return None if value is None else round(float(value), 2)
 
 
+def stop_loss_pct(direction: str, entry: float | None, sl: float | None) -> float | None:
+    """Signed % from entry to the stop. Negative is a loss. None without prices."""
+    if entry is None or sl is None or not entry:
+        return None
+    change = (float(sl) - float(entry)) / float(entry) * 100.0
+    if str(direction or "").strip().upper() == "SAT":
+        change = -change
+    return round(change, 2)
+
+
 def row_outcome(status: str, reached_1pct: bool) -> dict[str, str]:
     """Colours of the desk table.
 
@@ -613,9 +628,12 @@ def row_outcome(status: str, reached_1pct: bool) -> dict[str, str]:
 
 def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
     now = now or now_istanbul()
+    notice = sig.status == "notification"
     end = sig.closed_at or now
-    days = max(1, (end.date() - sig.signal_at.date()).days + 1)
-    outcome = row_outcome(sig.status, bool(sig.reached_1pct))
+    days = None if notice else max(1, (end.date() - sig.signal_at.date()).days + 1)
+    outcome = {"row": "", "one_pct": "", "result": ""} if notice else row_outcome(
+        sig.status, bool(sig.reached_1pct)
+    )
     is_open = sig.status == "open"
     return {
         "id": sig.id,
@@ -631,10 +649,11 @@ def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
         "sl": _round_price(sig.sl_price),
         # The desk table leaves this blank once the position is closed.
         "current": _round_price(sig.current_price) if is_open else None,
-        "max_change_pct": round(float(sig.max_change_pct or 0.0), 2),
+        "max_change_pct": None if notice else round(float(sig.max_change_pct or 0.0), 2),
+        "stop_pct": stop_loss_pct(sig.direction, sig.entry_price, sig.sl_price) if sig.status == "sl" else None,
         "days": days,
         "status": sig.status,
-        "reached_1pct": bool(sig.reached_1pct),
+        "reached_1pct": False if notice else bool(sig.reached_1pct),
         "row_class": outcome["row"],
         "one_pct_class": outcome["one_pct"],
         "result_class": outcome["result"],
@@ -644,7 +663,71 @@ def signal_view(sig: ViopSignal, now: datetime | None = None) -> dict[str, Any]:
     }
 
 
-OUTCOME_FILTERS = ("good", "mixed", "bad", "open")
+def _still_open_at(prev: ViopSignal, row: ViopSignal) -> bool:
+    """True when ``prev`` had not closed yet at the moment ``row`` arrived."""
+    if prev.status == "notification":
+        return False
+    if (prev.signal_at, prev.id or 0) >= (row.signal_at, row.id or 0):
+        return False
+    if prev.closed_at is None:
+        return True
+    return prev.closed_at > row.signal_at
+
+
+def _reverse_enabled_by_scan(db, scan_ids: set[int]) -> dict[int, bool]:
+    from app.database import ScheduledScan
+
+    if not scan_ids:
+        return {}
+    scans = db.query(ScheduledScan).filter(ScheduledScan.id.in_(scan_ids)).all()
+    flags: dict[int, bool] = {}
+    for scan in scans:
+        try:
+            cfg = json.loads(scan.config_json or "{}")
+        except json.JSONDecodeError:
+            cfg = {}
+        flags[int(scan.id)] = reverse_exit_enabled(cfg if isinstance(cfg, dict) else {})
+    return flags
+
+
+def reclassify_stacked_signals(db) -> int:
+    """Turn signals that arrived on top of an open position into notifications.
+
+    A later signal in the same direction is always a notice. The opposite
+    direction is a notice only when that alarm's reverse setting is off; with
+    reverse on it stays a real signal. Runs again safely: a notice is not a position.
+    """
+    rows = (
+        db.query(ViopSignal)
+        .order_by(ViopSignal.symbol, ViopSignal.signal_at, ViopSignal.id)
+        .all()
+    )
+    scan_ids = {int(row.scheduled_scan_id) for row in rows if row.scheduled_scan_id}
+    reverse_on = _reverse_enabled_by_scan(db, scan_ids)
+    live: dict[str, list[ViopSignal]] = {}
+    changed = 0
+    for row in rows:
+        if row.status == "notification":
+            continue
+        earlier = [prev for prev in live.get(row.symbol, []) if _still_open_at(prev, row)]
+        same = any(prev.direction == row.direction for prev in earlier)
+        opposite = any(prev.direction != row.direction for prev in earlier)
+        scan_id = int(row.scheduled_scan_id) if row.scheduled_scan_id else None
+        allows_reverse = reverse_on.get(scan_id, True) if scan_id is not None else True
+        if same or (opposite and not allows_reverse):
+            row.status = "notification"
+            row.closed_at = row.signal_at
+            row.reached_1pct = False
+            row.max_change_pct = 0.0
+            changed += 1
+            continue
+        live.setdefault(row.symbol, []).append(row)
+    if changed:
+        db.commit()
+    return changed
+
+
+OUTCOME_FILTERS = ("good", "mixed", "bad", "open", "notification")
 
 
 def _parse_day(value: str | None):
@@ -676,7 +759,7 @@ def filter_views(
     direction           : AL | SAT
     min_success         : Başarı at least this; rows without a value are dropped
     one_pct             : "yes" reached 1%, "no" did not
-    outcome             : good | mixed | bad (row colour) | open (still running)
+    outcome             : good | mixed | bad (row colour) | open | notification
     level               : swing | pct (how the Telegram TP/SL was built)
     """
     start = _parse_day(date_from)
@@ -707,7 +790,7 @@ def filter_views(
             continue
         if one == "no" and v["reached_1pct"]:
             continue
-        if kind == "open" and v["status"] != "open":
+        if kind in ("open", "notification") and v["status"] != kind:
             continue
         if kind in ("good", "mixed", "bad") and v["row_class"] != kind:
             continue
@@ -718,14 +801,17 @@ def filter_views(
 def summarize(views: list[dict[str, Any]]) -> dict[str, Any]:
     """Counts for the rows currently shown.
 
-    ``success_rate`` is the share of closed signals (TP or stop) that reached
-    the Telegram TP. Open signals stay in ``total`` and out of the rate.
+    ``success_rate`` is the share of closed trades (TP or stop) that reached
+    the Telegram TP. Open trades and notifications stay out of the rate.
     """
+    notices = sum(1 for v in views if v["status"] == "notification")
     wins = sum(1 for v in views if v["status"] == "tp")
     losses = sum(1 for v in views if v["status"] == "sl")
     decided = wins + losses
     return {
         "total": len(views),
+        "signals": len(views) - notices,
+        "notices": notices,
         "open": sum(1 for v in views if v["status"] == "open"),
         "good": sum(1 for v in views if v["row_class"] == "good"),
         "mixed": sum(1 for v in views if v["row_class"] == "mixed"),

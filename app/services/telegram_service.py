@@ -369,6 +369,73 @@ def format_viop_telegram_card(symbol: str, price: float, direction: str) -> str:
     return format_signal_telegram_card(symbol, price, direction, market="viop")
 
 
+_NOTICE_NOTES = {
+    "same": "Açık pozisyon aynı yönde. Bu sinyal pozisyon açmaz.",
+    "blocked": "Açık pozisyon ters yönde, reverse kapalı. Bu sinyal pozisyon açmaz.",
+}
+
+
+def format_viop_notice_card(
+    symbol: str,
+    price: float,
+    direction: str,
+    *,
+    reason: str,
+    timeframe: str | None = None,
+    bar_label: str | None = None,
+    scan_name: str | None = None,
+) -> str:
+    """Short Telegram note for a signal that does not open a position."""
+    yon = "SAT" if str(direction).strip().upper() == "SAT" else "AL"
+    lines = [
+        "Bildirim",
+        f"Kontrat\t: {to_viop_continuous_symbol(symbol)}",
+        f"Yön\t\t: {yon}",
+    ]
+    if timeframe:
+        lines.append(f"Zaman dilimi\t: {_timeframe_label(timeframe)}")
+    scan = (scan_name or "").strip()
+    if scan:
+        lines.append(f"Tarama\t: {scan}")
+    if bar_label:
+        lines.append(f"Bar\t\t: {bar_label}")
+    lines.append(f"Fiyat\t: {_tr_price(price, 2)}")
+    lines.append(f"Not\t\t: {_NOTICE_NOTES.get(reason, _NOTICE_NOTES['same'])}")
+    return "\n".join(lines)
+
+
+def send_telegram_viop_notice(
+    *,
+    symbol: str,
+    price: float,
+    direction: str,
+    reason: str,
+    timeframe: str | None = None,
+    scan_name: str | None = None,
+    signals: dict | None = None,
+    extra_chat_ids: str | None = None,
+    bot_token: str | None = None,
+) -> int:
+    """Send one notice card. Returns how many chats received it."""
+    bot_token, extra_chat_ids = merge_telegram_credentials(bot_token, extra_chat_ids)
+    chats = _resolve_chats(extra_chat_ids, bot_token)
+    card = format_viop_notice_card(
+        symbol,
+        price,
+        direction,
+        reason=reason,
+        timeframe=timeframe,
+        bar_label=_bar_label_from_signals(signals, timeframe),
+        scan_name=scan_name,
+    )
+    sent = 0
+    for chat_id in chats:
+        send_telegram_text(chat_id, card, parse_mode=None, bot_token=bot_token)
+        sent += 1
+    logger.info("Telegram notice sent to %d chat(s): %s %s (%s)", sent, symbol, direction, reason)
+    return sent
+
+
 def _signal_cards(
     results: list[dict] | None,
     *,
