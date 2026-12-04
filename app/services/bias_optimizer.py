@@ -270,9 +270,9 @@ def _pin_list(vals: list, fallback: list) -> list:
 
 
 def _collapse_unused_exit_params(grid: dict[str, list]) -> None:
-    """Percent ignores RR/swing; Swing RR ignores TP/SL — don't multiply the grid."""
+    """Percent/Points ignore RR/swing; Swing RR ignores TP/SL — don't multiply the grid."""
     modes = set(grid.get("exit_mode") or [])
-    if modes == {"Percent"}:
+    if modes and modes <= {"Percent", "Points"}:
         grid["rr_mult"] = [float((grid.get("rr_mult") or [1.0])[0])]
         grid["swing_bars"] = [int((grid.get("swing_bars") or [4])[0])]
     elif modes == {"Swing RR"}:
@@ -299,7 +299,7 @@ def build_grid(body: dict[str, Any]) -> dict[str, list]:
     base["exit_mode"] = _parse_str_list(
         body.get("exit_mode"),
         base["exit_mode"],
-        allowed={"Swing RR", "Percent"},
+        allowed={"Swing RR", "Percent", "Points"},
     )
     base["reverse_exit"] = _parse_bool_list(body.get("reverse_exit"), base["reverse_exit"])
     base["require_bar"] = _parse_bool_list(body.get("require_bar"), base["require_bar"])

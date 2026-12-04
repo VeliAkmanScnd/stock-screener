@@ -25,6 +25,48 @@ def _row(i: int, *, pf: float, wr: float, passed: bool = True) -> dict:
     }
 
 
+def test_points_exit_mode_uses_absolute_price_distance():
+    import pandas as pd
+
+    from app.services.bias_optimizer import build_grid
+    from app.services.pine_market_bias import market_bias_series
+
+    grid = build_grid({"exit_mode": "Points", "tp_pct": [0.0020], "sl_pct": [0.0010]})
+    assert grid["exit_mode"] == ["Points"]
+    assert len(grid["rr_mult"]) == 1 and len(grid["swing_bars"]) == 1
+
+    # Synthetic EURUSD-like wave that triggers a long/short and hits +-0.0020 TP.
+    import math
+
+    idx = pd.date_range("2026-10-01 09:00", periods=200, freq="5min")
+    prices = [1.1000 + 0.0150 * math.sin(i / 10.0) for i in range(200)]
+    df = pd.DataFrame(
+        {
+            "Open": [prices[0]] + prices[:-1],
+            "High": [p + 0.0005 for p in prices],
+            "Low": [p - 0.0005 for p in prices],
+            "Close": prices,
+            "Volume": 100.0,
+        },
+        index=idx,
+    )
+    out = market_bias_series(
+        df,
+        ha_len=10,
+        ha_len2=5,
+        osc_len=5,
+        ha_htf="",
+        exit_mode="Points",
+        tp_pct=0.0020,
+        sl_pct=0.0010,
+    )
+    targets = [t for t in out["trades"] if t["reason"] == "target"]
+    assert targets, "expected at least one Points target hit"
+    t0 = targets[0]
+    diff = (t0["exit"] - t0["entry"]) if t0["side"] == "long" else (t0["entry"] - t0["exit"])
+    assert abs(diff - 0.0020) < 1e-6
+
+
 def test_trim_keeps_at_least_100_or_all_if_fewer():
     small = [_row(i, pf=1.0 + i * 0.01, wr=50.0) for i in range(40)]
     assert len(trim_results_for_history(small)) == 40

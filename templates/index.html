@@ -1179,6 +1179,7 @@
               <select id="optRefExitMode">
                 <option value="Swing RR" selected>Swing R/R</option>
                 <option value="Percent">Yüzde</option>
+                <option value="Points">Points</option>
               </select>
             </label>
             <label class="field"><span>RR</span><input type="number" id="optRefRr" value="1" min="0.1" step="any" inputmode="decimal" /></label>
@@ -1241,7 +1242,9 @@
               <select id="optExitMode">
                 <option value="Swing RR" selected>Swing R/R</option>
                 <option value="Percent">Yüzde (TP/SL)</option>
-                <option value="Swing RR, Percent">İkisi</option>
+                <option value="Points">Points (TP/SL)</option>
+                <option value="Swing RR, Percent">Swing + Yüzde</option>
+                <option value="Swing RR, Percent, Points">Üçü</option>
               </select>
             </div>
             <div class="field opt-exit-swing" data-opt-axis="rr_mult">
@@ -1261,19 +1264,19 @@
               </div>
             </div>
             <div class="field opt-exit-percent" data-opt-axis="tp_pct" hidden>
-              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optTpPctOn" checked /><span>TP %</span></label>
-              <div class="opt-range-row" role="group" aria-label="TP yüzde aralığı">
-                <label><span>Başlangıç</span><input type="number" id="optTpPctFrom" value="1.5" min="0.1" step="any" inputmode="decimal" /></label>
-                <label><span>Adım</span><input type="number" id="optTpPctStep" value="0.5" min="0.1" step="any" inputmode="decimal" /></label>
-                <label><span>Bitiş</span><input type="number" id="optTpPctTo" value="2.5" min="0.1" step="any" inputmode="decimal" /></label>
+              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optTpPctOn" checked /><span id="optTpLabel">TP %</span></label>
+              <div class="opt-range-row" role="group" aria-label="TP aralığı">
+                <label><span>Başlangıç</span><input type="number" id="optTpPctFrom" value="1.5" min="0.0001" step="any" inputmode="decimal" /></label>
+                <label><span>Adım</span><input type="number" id="optTpPctStep" value="0.5" min="0.0001" step="any" inputmode="decimal" /></label>
+                <label><span>Bitiş</span><input type="number" id="optTpPctTo" value="2.5" min="0.0001" step="any" inputmode="decimal" /></label>
               </div>
             </div>
             <div class="field opt-exit-percent" data-opt-axis="sl_pct" hidden>
-              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optSlPctOn" checked /><span>SL %</span></label>
-              <div class="opt-range-row" role="group" aria-label="SL yüzde aralığı">
-                <label><span>Başlangıç</span><input type="number" id="optSlPctFrom" value="0.8" min="0.1" step="any" inputmode="decimal" /></label>
-                <label><span>Adım</span><input type="number" id="optSlPctStep" value="0.35" min="0.1" step="any" inputmode="decimal" /></label>
-                <label><span>Bitiş</span><input type="number" id="optSlPctTo" value="1.5" min="0.1" step="any" inputmode="decimal" /></label>
+              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optSlPctOn" checked /><span id="optSlLabel">SL %</span></label>
+              <div class="opt-range-row" role="group" aria-label="SL aralığı">
+                <label><span>Başlangıç</span><input type="number" id="optSlPctFrom" value="0.8" min="0.0001" step="any" inputmode="decimal" /></label>
+                <label><span>Adım</span><input type="number" id="optSlPctStep" value="0.35" min="0.0001" step="any" inputmode="decimal" /></label>
+                <label><span>Bitiş</span><input type="number" id="optSlPctTo" value="1.5" min="0.0001" step="any" inputmode="decimal" /></label>
               </div>
             </div>
             <div class="field" data-opt-axis="max_same">
@@ -1599,6 +1602,6 @@
   <script src="/static/js/perf_viop.js?v=8"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=7"></script>
-  <script src="/static/js/optimize.js?v=41"></script>
+  <script src="/static/js/optimize.js?v=42"></script>
 </body>
 </html>

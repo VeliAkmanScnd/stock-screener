@@ -369,6 +369,7 @@ def market_bias_from_pack(
     high = pack["high"]
     low = pack["low"]
     use_swing = str(exit_mode).strip().lower() in ("swing rr", "swing_rr")
+    use_points = str(exit_mode).strip().lower() in ("points", "point")
     swing_n = max(1, int(swing_bars))
     if swing_cache is not None and swing_n in swing_cache:
         swing_low, swing_high = swing_cache[swing_n]
@@ -500,6 +501,9 @@ def market_bias_from_pack(
             if use_swing and np.isfinite(swing_low[i]):
                 stop = float(swing_low[i])
                 target = entry + (entry - stop) * rr
+            elif use_points:
+                stop = entry - sl if sl > 0 else np.nan
+                target = entry + tp if tp > 0 else np.nan
             else:
                 stop = entry * (1 - sl / 100.0) if sl > 0 else np.nan
                 target = entry * (1 + tp / 100.0) if tp > 0 else np.nan
@@ -514,6 +518,9 @@ def market_bias_from_pack(
             if use_swing and np.isfinite(swing_high[i]):
                 stop = float(swing_high[i])
                 target = entry - (stop - entry) * rr
+            elif use_points:
+                stop = entry + sl if sl > 0 else np.nan
+                target = entry - tp if tp > 0 else np.nan
             else:
                 stop = entry * (1 + sl / 100.0) if sl > 0 else np.nan
                 target = entry * (1 - tp / 100.0) if tp > 0 else np.nan
@@ -687,6 +694,7 @@ def market_bias_snapshot(df: pd.DataFrame, **params) -> dict:
     if not ok or close != close:
         return out
     use_swing = exit_mode.strip().lower() in ("swing rr", "swing_rr")
+    use_points = exit_mode.strip().lower() in ("points", "point")
     if use_swing:
         if buy:
             sl = float(s["swing_low"].iloc[at])
@@ -700,6 +708,19 @@ def market_bias_snapshot(df: pd.DataFrame, **params) -> dict:
                 out["fib_entry"] = close
                 out["fib_stop"] = sl
                 out["fib_target"] = close - (sl - close) * rr_mult
+    elif use_points:
+        if tp_pct > 0 or sl_pct > 0:
+            out["fib_entry"] = close
+            if buy:
+                if tp_pct > 0:
+                    out["fib_target"] = close + tp_pct
+                if sl_pct > 0:
+                    out["fib_stop"] = close - sl_pct
+            elif sell:
+                if tp_pct > 0:
+                    out["fib_target"] = close - tp_pct
+                if sl_pct > 0:
+                    out["fib_stop"] = close + sl_pct
     else:
         if tp_pct > 0 or sl_pct > 0:
             out["fib_entry"] = close

@@ -101,20 +101,28 @@ function optBoolLabel(v) {
 }
 
 function optExitLabel(mode) {
-  return mode === "Percent" ? "Yüzde" : mode || "";
+  if (mode === "Percent") return "Yüzde";
+  if (mode === "Points") return "Points";
+  return mode || "";
 }
 
 function syncOptExitFields() {
   const raw = document.querySelector("#optExitMode")?.value || "Swing RR";
   const both = document.querySelector("#optExitModeOn")?.checked && raw.includes(",");
   const swing = both || raw.includes("Swing");
-  const pct = both || raw.includes("Percent");
+  const pct = both || raw.includes("Percent") || raw.includes("Points");
   document.querySelectorAll(".opt-exit-swing").forEach((el) => {
     el.hidden = !swing;
   });
   document.querySelectorAll(".opt-exit-percent").forEach((el) => {
     el.hidden = !pct;
   });
+  const onlyPts = raw.includes("Points") && !raw.includes("Percent");
+  const onlyPct = raw.includes("Percent") && !raw.includes("Points");
+  const tpLbl = document.querySelector("#optTpLabel");
+  const slLbl = document.querySelector("#optSlLabel");
+  if (tpLbl) tpLbl.textContent = onlyPts ? "TP (Points)" : onlyPct ? "TP %" : "TP";
+  if (slLbl) slLbl.textContent = onlyPts ? "SL (Points)" : onlyPct ? "SL %" : "SL";
 }
 
 function syncOptAxisUi() {
@@ -166,8 +174,8 @@ function estimateOptGridSize() {
   };
   const exitCount = flags.exit_mode ? optSelectValueCount("#optExitMode") : 1;
   const exitRaw = document.querySelector("#optExitMode")?.value || "Swing RR";
-  const onlySwing = !exitRaw.includes("Percent");
-  const onlyPct = exitRaw.includes("Percent") && !exitRaw.includes("Swing");
+  const onlySwing = !exitRaw.includes("Percent") && !exitRaw.includes("Points");
+  const onlyPct = (exitRaw.includes("Percent") || exitRaw.includes("Points")) && !exitRaw.includes("Swing");
   let n = 1;
   n *= axis(flags.ha_len, "optHaLen", [48, 16, 80], true);
   n *= axis(flags.ha_len2, "optHaLen2", [72, 24, 96], true);
@@ -443,10 +451,10 @@ function paintOptTable() {
         <td>${p.osc_len ?? ""}</td>
         <td>${optEsc(p.ha_htf || "chart")}</td>
         <td>${optEsc(optExitLabel(p.exitMode))}</td>
-        <td>${p.exitMode === "Percent" ? "—" : (p.rrMult ?? "")}</td>
-        <td>${p.exitMode === "Percent" ? "—" : (p.swingBars ?? "")}</td>
-        <td>${p.exitMode === "Percent" ? (p.tp_pct ?? "") : "0"}</td>
-        <td>${p.exitMode === "Percent" ? (p.sl_pct ?? "") : "0"}</td>
+        <td>${p.exitMode === "Percent" || p.exitMode === "Points" ? "—" : (p.rrMult ?? "")}</td>
+        <td>${p.exitMode === "Percent" || p.exitMode === "Points" ? "—" : (p.swingBars ?? "")}</td>
+        <td>${p.exitMode === "Percent" || p.exitMode === "Points" ? (p.tp_pct ?? "") : "0"}</td>
+        <td>${p.exitMode === "Percent" || p.exitMode === "Points" ? (p.sl_pct ?? "") : "0"}</td>
         <td>${optBoolLabel(p.reverse_exit)}</td>
         <td>${optBoolLabel(p.require_bar)}</td>
         <td>${p.maxSame ?? ""}</td>
@@ -812,11 +820,11 @@ function optRowExportFields(row) {
     osc_len: p.osc_len ?? "",
     ha_htf: p.ha_htf || "chart",
     exit_mode: p.exitMode || "",
-    rr_mult: p.exitMode === "Percent" ? "" : (p.rrMult ?? ""),
-    swing_bars: p.exitMode === "Percent" ? "" : (p.swingBars ?? ""),
-    // Swing RR ignores %; still export 0 so TV leftovers (3.7/2.4 etc.) get zeroed when copying.
-    tp_pct: p.exitMode === "Percent" ? (p.tp_pct ?? "") : 0,
-    sl_pct: p.exitMode === "Percent" ? (p.sl_pct ?? "") : 0,
+    rr_mult: p.exitMode === "Percent" || p.exitMode === "Points" ? "" : (p.rrMult ?? ""),
+    swing_bars: p.exitMode === "Percent" || p.exitMode === "Points" ? "" : (p.swingBars ?? ""),
+    // Swing RR ignores %/Points; still export 0 so TV leftovers (3.7/2.4 etc.) get zeroed when copying.
+    tp_pct: p.exitMode === "Percent" || p.exitMode === "Points" ? (p.tp_pct ?? "") : 0,
+    sl_pct: p.exitMode === "Percent" || p.exitMode === "Points" ? (p.sl_pct ?? "") : 0,
     reverse_exit: p.reverse_exit ? "acik" : "kapali",
     require_bar: p.require_bar ? "acik" : "kapali",
     max_same: p.maxSame ?? "",
@@ -1001,7 +1009,14 @@ function fillOptRefFromGrid() {
   set("#optRefOscLen", document.querySelector("#optOscLenFrom")?.value);
   set("#optRefHaHtf", document.querySelector("#optHaHtfFrom")?.value);
   const exitRaw = document.querySelector("#optExitMode")?.value || "Swing RR";
-  set("#optRefExitMode", exitRaw.includes("Percent") && !exitRaw.includes("Swing") ? "Percent" : "Swing RR");
+  set(
+    "#optRefExitMode",
+    exitRaw.includes("Points") && !exitRaw.includes("Swing") && !exitRaw.includes("Percent")
+      ? "Points"
+      : exitRaw.includes("Percent") && !exitRaw.includes("Swing")
+        ? "Percent"
+        : "Swing RR",
+  );
   set("#optRefRr", document.querySelector("#optRrFrom")?.value);
   set("#optRefSwing", document.querySelector("#optSwingFrom")?.value);
   set("#optRefTpPct", document.querySelector("#optTpPctFrom")?.value);
