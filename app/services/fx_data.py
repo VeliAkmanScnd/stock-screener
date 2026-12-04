@@ -214,14 +214,17 @@ def fetch_ohlcv_one_fx_backtest(
     start_ts = end_ts - pd.Timedelta(days=want_days)
 
     def _download_chunked(interval: str) -> pd.DataFrame | None:
+        # First take the provider's own period result. For some FX intervals it
+        # is wider than explicit start/end paging.
+        base = _download_one(
+            clean,
+            tv_period,
+            interval,
+            exchange=FX_BACKTEST_EXCHANGE,
+        )
         chunk_days = _FX_CHUNK_CALENDAR_DAYS.get(interval, 0)
         if chunk_days <= 0 or want_days <= chunk_days:
-            return _download_one(
-                clean,
-                tv_period,
-                interval,
-                exchange=FX_BACKTEST_EXCHANGE,
-            )
+            return base
         parts: list[pd.DataFrame] = []
         oldest_seen: pd.Timestamp | None = None
         stagnant = 0
@@ -259,9 +262,20 @@ def fetch_ohlcv_one_fx_backtest(
                 break
             time.sleep(0.15)
         merged = merge_ohlcv_parts(parts)
-        if merged is not None:
+        if merged is None or merged.empty:
+            return base
+        if base is None or base.empty:
             return merged
-        return _download_one(clean, tv_period, interval, exchange=FX_BACKTEST_EXCHANGE)
+        # Keep whichever candidate really spans more calendar days.
+        try:
+            merged_span = int((merged.index.max() - merged.index.min()).days)
+        except Exception:
+            merged_span = -1
+        try:
+            base_span = int((base.index.max() - base.index.min()).days)
+        except Exception:
+            base_span = -1
+        return merged if merged_span > base_span else base
 
     best: pd.DataFrame | None = None
     best_span = -1
