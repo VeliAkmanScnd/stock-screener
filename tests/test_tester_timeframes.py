@@ -41,7 +41,7 @@ def test_seven_minute_bars_come_out_on_a_7_minute_grid():
 def test_fx_backtest_requests_the_right_source_interval():
     calls: list[tuple[str, str]] = []
 
-    def fake_download(symbol, period, interval, *, exchange=None):
+    def fake_download(symbol, period, interval, *, exchange=None, start=None, end=None):
         calls.append((interval, exchange))
         return None
 
@@ -51,16 +51,24 @@ def test_fx_backtest_requests_the_right_source_interval():
     borsapy_client.ensure_tradingview_auth = lambda: None
     try:
         fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "7m", period="60d")
-        assert [c[0] for c in calls] == ["1m"]
+        assert calls and all(c[0] == "1m" for c in calls)
         assert calls[0][1] == fx_data.FX_BACKTEST_EXCHANGE
 
         calls.clear()
         fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "10m", period="60d")
-        assert [c[0] for c in calls] == ["5m", "1m"]
+        seen = []
+        for iv, _ in calls:
+            if not seen or seen[-1] != iv:
+                seen.append(iv)
+        assert seen == ["5m", "1m"]
 
         calls.clear()
         fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "3m", period="60d")
-        assert [c[0] for c in calls] == ["1m"]
+        seen = []
+        for iv, _ in calls:
+            if not seen or seen[-1] != iv:
+                seen.append(iv)
+        assert seen == ["3m", "1m"]
     finally:
         fx_data._download_one = original_download
         borsapy_client.ensure_tradingview_auth = original_auth

@@ -139,19 +139,38 @@ def _download_one(
     interval: str,
     *,
     exchange: str | None = None,
+    start=None,
+    end=None,
 ) -> pd.DataFrame | None:
     from borsapy._providers.tradingview import get_tradingview_provider
 
     from app.services.borsapy_client import _TV_SLOTS
 
+    kwargs: dict = {
+        "symbol": symbol,
+        "period": period,
+        "interval": interval,
+        "exchange": exchange or _EXCHANGE,
+    }
+    if start is not None:
+        kwargs["start"] = pd.Timestamp(start).to_pydatetime()
+    if end is not None:
+        kwargs["end"] = pd.Timestamp(end).to_pydatetime()
     with _TV_SLOTS:
-        raw = get_tradingview_provider().get_history(
-            symbol=symbol,
-            period=period,
-            interval=interval,
-            exchange=exchange or _EXCHANGE,
-        )
+        raw = get_tradingview_provider().get_history(**kwargs)
     return _frame(raw)
+
+
+# FX trades ~24h/day (3x more bars/day than BIST/VIOP), so chunk windows are
+# sized to stay under TradingView's ~5000-bar per-request cap.
+_FX_CHUNK_CALENDAR_DAYS = {
+    "1m": 3,
+    "3m": 10,
+    "5m": 16,
+    "15m": 45,
+    "30m": 90,
+    "1h": 180,
+}
 
 
 def fetch_ohlcv_one_fx_backtest(
@@ -163,8 +182,10 @@ def fetch_ohlcv_one_fx_backtest(
     from app.services.borsapy_client import (
         _borsapy_backtest_period,
         _normalize_frame,
+        backtest_chunk_windows,
         backtest_period_days,
         ensure_tradingview_auth,
+        merge_ohlcv_parts,
     )
 
     clean = clean_fx_symbol(symbol)
@@ -173,30 +194,79 @@ def fetch_ohlcv_one_fx_backtest(
     ensure_tradingview_auth()
     want_days = backtest_period_days(period)
     tv_period = _borsapy_backtest_period(period)
-    # Prefer native TF; for short windows try 5m→15m/30m for denser wicks.
+    # Prefer native TF (including native 3m); for short windows try 5m->15m/30m.
     attempts: list[tuple[str, str | None]] = [(timeframe, None)]
     if timeframe == "15m" and want_days <= 75:
         attempts = [("5m", "15min"), ("15m", None)]
     elif timeframe == "30m" and want_days <= 75:
         attempts = [("5m", "30min"), ("30m", None)]
     elif timeframe == "3m":
-        attempts = [("1m", "3min")]
+        attempts = [("3m", None), ("1m", "3min")]
     elif timeframe == "7m":
         attempts = [("1m", "7min")]
     elif timeframe == "10m":
         attempts = [("5m", "10min"), ("1m", "10min")]
 
-    best: pd.DataFrame | None = None
-    best_span = -1
     asof = pd.Timestamp.now(tz="Europe/Istanbul")
-    for interval, rule in attempts:
-        try:
-            frame = _download_one(
+    asof_naive = asof.tz_localize(None)
+    end_ts = asof_naive.normalize() + pd.Timedelta(days=1)
+    start_ts = end_ts - pd.Timedelta(days=want_days)
+
+    def _download_chunked(interval: str) -> pd.DataFrame | None:
+        chunk_days = _FX_CHUNK_CALENDAR_DAYS.get(interval, 0)
+        if chunk_days <= 0 or want_days <= chunk_days:
+            return _download_one(
                 clean,
                 tv_period,
                 interval,
                 exchange=FX_BACKTEST_EXCHANGE,
             )
+        parts: list[pd.DataFrame] = []
+        oldest_seen: pd.Timestamp | None = None
+        stagnant = 0
+        for w_start, w_end in backtest_chunk_windows(start_ts, end_ts, chunk_days, overlap_days=1):
+            try:
+                piece = _download_one(
+                    clean,
+                    tv_period,
+                    interval,
+                    exchange=FX_BACKTEST_EXCHANGE,
+                    start=w_start,
+                    end=w_end,
+                )
+            except Exception as exc:
+                logger.warning("ICMARKETS chunk %s %s failed: %s", clean, interval, exc)
+                stagnant += 1
+                if parts and stagnant >= 2:
+                    break
+                continue
+            if piece is None or piece.empty:
+                stagnant += 1
+                if parts and stagnant >= 2:
+                    break
+                continue
+            piece_oldest = pd.Timestamp(piece.index.min())
+            if oldest_seen is not None and piece_oldest >= oldest_seen - pd.Timedelta(hours=12):
+                stagnant += 1
+                if stagnant >= 2:
+                    break
+                continue
+            stagnant = 0
+            parts.append(piece)
+            oldest_seen = piece_oldest if oldest_seen is None else min(oldest_seen, piece_oldest)
+            if oldest_seen <= start_ts + pd.Timedelta(days=1):
+                break
+            time.sleep(0.15)
+        merged = merge_ohlcv_parts(parts)
+        if merged is not None:
+            return merged
+        return _download_one(clean, tv_period, interval, exchange=FX_BACKTEST_EXCHANGE)
+
+    best: pd.DataFrame | None = None
+    best_span = -1
+    for interval, rule in attempts:
+        try:
+            frame = _download_chunked(interval)
         except Exception as exc:
             logger.warning(
                 "ICMARKETS backtest %s %s %s failed: %s",
@@ -217,7 +287,7 @@ def fetch_ohlcv_one_fx_backtest(
             span = max(0, int((norm.index[-1] - norm.index[0]).days))
         except Exception:
             span = 0
-        if rule and span >= min(want_days, 35):
+        if span >= min(want_days, 35):
             return norm
         if span > best_span:
             best = norm
