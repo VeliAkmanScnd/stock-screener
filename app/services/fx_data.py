@@ -181,6 +181,10 @@ def fetch_ohlcv_one_fx_backtest(
         attempts = [("5m", "30min"), ("30m", None)]
     elif timeframe == "3m":
         attempts = [("1m", "3min")]
+    elif timeframe == "7m":
+        attempts = [("1m", "7min")]
+    elif timeframe == "10m":
+        attempts = [("5m", "10min"), ("1m", "10min")]
 
     best: pd.DataFrame | None = None
     best_span = -1

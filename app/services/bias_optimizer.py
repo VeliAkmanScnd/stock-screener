@@ -42,6 +42,10 @@ SnapshotCallback = Callable[[dict[str, Any]], None]
 class OptimizeCancelled(Exception):
     """User asked to stop a running Bias tester job."""
 
+# Tester (bias optimizer / chart / backtest) timeframes. 7m and 10m are built
+# from 1m and 5m source bars in the borsapy and FX backtest loaders.
+TESTER_TIMEFRAMES = ("3m", "5m", "7m", "10m", "15m", "30m", "1h", "1d")
+
 MAX_COMBOS = 50000
 SCAN_ALL_MAX = 10_000_000
 RESULT_SLICE = 200
@@ -1352,8 +1356,8 @@ def chart_bias_combo(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Veri süresi 40 gün–2 yıl aralığında olmalı")
     if not symbol:
         raise ValueError("Sembol gerekli")
-    if timeframe not in ("3m", "5m", "15m", "30m", "1h", "1d"):
-        raise ValueError("Periyot 3m, 5m, 15m, 30m, 1h veya 1d olmalı")
+    if timeframe not in TESTER_TIMEFRAMES:
+        raise ValueError("Periyot 3m, 5m, 7m, 10m, 15m, 30m, 1h veya 1d olmalı")
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     start_equity = float(body.get("start_equity") or 10000.0)
     job_id = str(body.get("job_id") or "").strip()
@@ -1862,8 +1866,8 @@ def run_bias_optimize(
         raise ValueError("Veri süresi 40 gün–2 yıl aralığında olmalı")
     if not symbol:
         raise ValueError("Sembol gerekli")
-    if timeframe not in ("3m", "5m", "15m", "30m", "1h", "1d"):
-        raise ValueError("Periyot 3m, 5m, 15m, 30m, 1h veya 1d olmalı")
+    if timeframe not in TESTER_TIMEFRAMES:
+        raise ValueError("Periyot 3m, 5m, 7m, 10m, 15m, 30m, 1h veya 1d olmalı")
     if not is_borsapy_available():
         raise RuntimeError("borsapy yüklü değil")
     if not tradingview_auth_configured():

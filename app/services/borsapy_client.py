@@ -448,6 +448,10 @@ def _backtest_attempts(timeframe: str, want_days: int) -> list[tuple[str, str | 
         return [("1d", None)]
     if timeframe == "5m":
         return [("5m", None)]
+    if timeframe == "7m":
+        return [("1m", "7min")]
+    if timeframe == "10m":
+        return [("5m", "10min")]
     return [(timeframe, None)]
 
 
@@ -552,7 +556,11 @@ def fetch_ohlcv_one_backtest(
         for interval, resample_rule in attempts:
             try:
                 if resample_rule:
-                    frame = _one_shot(ticker, interval, period_key=bp_period)
+                    # 1m history is short per call, so page it like the native intervals.
+                    if interval == "1m":
+                        frame = _chunked(ticker, interval)
+                    else:
+                        frame = _one_shot(ticker, interval, period_key=bp_period)
                     if frame is not None:
                         frame = _resample_ohlcv(frame, resample_rule, asof=asof)
                 else:

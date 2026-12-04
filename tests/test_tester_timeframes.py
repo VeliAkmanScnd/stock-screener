@@ -1,0 +1,66 @@
+"""Tester timeframes 7m and 10m, plus 3m, for VIOP/BIST and FX backtests."""
+
+import pandas as pd
+
+from app.services import borsapy_client, fx_data
+from app.services.batch_data import _resample_ohlcv
+from app.services.bar_close import TIMEFRAME_SECONDS, timeframe_seconds
+from app.services.bias_optimizer import TESTER_TIMEFRAMES
+
+
+def test_new_timeframe_lengths():
+    assert timeframe_seconds("7m") == 420
+    assert timeframe_seconds("10m") == 600
+    assert TIMEFRAME_SECONDS["3m"] == 180
+
+
+def test_tester_accepts_3_7_10_minutes():
+    for tf in ("3m", "7m", "10m"):
+        assert tf in TESTER_TIMEFRAMES
+    assert TESTER_TIMEFRAMES.index("3m") < TESTER_TIMEFRAMES.index("7m") < TESTER_TIMEFRAMES.index("10m")
+
+
+def test_viop_backtest_sources():
+    assert borsapy_client._backtest_attempts("7m", 60) == [("1m", "7min")]
+    assert borsapy_client._backtest_attempts("10m", 60) == [("5m", "10min")]
+    assert borsapy_client._backtest_attempts("3m", 60) == [("3m", None)]
+
+
+def test_seven_minute_bars_come_out_on_a_7_minute_grid():
+    idx = pd.date_range("2026-10-13 10:00", periods=120, freq="1min")
+    frame = pd.DataFrame(
+        {"Open": 1.0, "High": 1.1, "Low": 0.9, "Close": 1.0, "Volume": 1.0},
+        index=idx,
+    )
+    out = _resample_ohlcv(frame, "7min", asof=pd.Timestamp("2026-10-13 14:00"))
+    assert out is not None and len(out) >= 10
+    steps = out.index.to_series().diff().dropna().unique()
+    assert list(steps) == [pd.Timedelta(minutes=7)]
+
+
+def test_fx_backtest_requests_the_right_source_interval():
+    calls: list[tuple[str, str]] = []
+
+    def fake_download(symbol, period, interval, *, exchange=None):
+        calls.append((interval, exchange))
+        return None
+
+    original_download = fx_data._download_one
+    original_auth = borsapy_client.ensure_tradingview_auth
+    fx_data._download_one = fake_download
+    borsapy_client.ensure_tradingview_auth = lambda: None
+    try:
+        fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "7m", period="60d")
+        assert [c[0] for c in calls] == ["1m"]
+        assert calls[0][1] == fx_data.FX_BACKTEST_EXCHANGE
+
+        calls.clear()
+        fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "10m", period="60d")
+        assert [c[0] for c in calls] == ["5m", "1m"]
+
+        calls.clear()
+        fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "3m", period="60d")
+        assert [c[0] for c in calls] == ["1m"]
+    finally:
+        fx_data._download_one = original_download
+        borsapy_client.ensure_tradingview_auth = original_auth

@@ -1024,6 +1024,9 @@ function syncOptPeriodHint() {
   } else if (period === "13mo" || period === "2y") {
     extra += " Uzun süre parça parça indirilir; gelen from/to satırını kontrol edin.";
   }
+  if (["3m", "7m", "10m"].includes(tf)) {
+    extra += ` ${tf} mumları 1 dk veya 5 dk kaynaktan üretilir; kaynak geçmişi kısa olabilir, gelen from/to satırını kontrol edin.`;
+  }
   hint.textContent = extra;
 }
 
