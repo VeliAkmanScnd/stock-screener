@@ -158,6 +158,53 @@ def test_success_rate_is_tp_over_closed_and_follows_the_filter():
     assert summarize([views[2]])["success_rate"] is None
 
 
+def test_open_position_blocks_the_other_side_unless_reverse_is_on():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base, ViopSignal
+
+    with tempfile.TemporaryDirectory() as tmp:
+        engine = create_engine(f"sqlite:///{Path(tmp) / 't.db'}")
+        Base.metadata.create_all(engine)
+        Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        original = viop_perf.SessionLocal
+        viop_perf.SessionLocal = Session
+        try:
+            db = Session()
+            db.add(
+                ViopSignal(
+                    user_id=1, scheduled_scan_id=1, source_label="a", symbol="YKBNK1!",
+                    direction="AL", timeframe="15m", bar_key="k", signal_at=SIGNAL_AT,
+                    entry_price=34.0, tp_price=35.0, sl_price=33.0, status="open",
+                )
+            )
+            db.commit()
+            db.close()
+
+            assert viop_perf.reverse_exit_enabled({}) is True
+            assert viop_perf.reverse_exit_enabled(
+                {"pine_input_overrides": {"reverse_exit": False}}
+            ) is False
+            assert viop_perf.viop_signal_conflict("F_YKBNK1226", "AL", reverse_exit=False) == "same"
+            assert viop_perf.viop_signal_conflict("YKBNK", "SAT", reverse_exit=False) == "blocked"
+            assert viop_perf.viop_signal_conflict("YKBNK", "SAT", reverse_exit=True) == "flip"
+            # Nothing is closed until the signal has actually gone out.
+            db = Session()
+            assert db.query(ViopSignal).one().status == "open"
+            db.close()
+
+            assert viop_perf.close_open_as_reverse("YKBNK1!") == 1
+            db = Session()
+            row = db.query(ViopSignal).one()
+            assert row.status == "reverse" and row.closed_at is not None
+            db.close()
+            assert viop_perf.viop_signal_conflict("YKBNK", "SAT", reverse_exit=False) == "ok"
+        finally:
+            viop_perf.SessionLocal = original
+            engine.dispose()
+
+
 def test_row_outcome_colours():
     assert row_outcome("tp", True) == {"row": "good", "one_pct": "good", "result": "good"}
     # A 1% move while the trade is still open colours only the %1 cell.

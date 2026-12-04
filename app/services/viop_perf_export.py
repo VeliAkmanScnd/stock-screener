@@ -30,7 +30,13 @@ _COLUMNS = (
     ("Durum", 12),
 )
 
-_STATUS_LABELS = {"open": "Açık", "tp": "TP", "sl": "Stop", "expired": "Süresi doldu"}
+_STATUS_LABELS = {
+    "open": "Açık",
+    "tp": "TP",
+    "sl": "Stop",
+    "reverse": "Reverse",
+    "expired": "Süresi doldu",
+}
 
 # Same palette as the screen.
 _FILL_RGB = {
@@ -151,6 +157,8 @@ def _row_cells(view: dict[str, Any], styles: _Styles) -> list[tuple[Any, int]]:
     result_text = {"good": "TP", "bad": "Stop"}.get(view["result_class"] or "")
     if result_text is None and view["row_class"] == "bad":
         result_text = "Stop"
+    if view.get("status") == "reverse":
+        result_text = "Reverse"
     success = view["success_pct"]
     return [
         (_excel_serial(when.date()), st(row, _FMT_DATE)),

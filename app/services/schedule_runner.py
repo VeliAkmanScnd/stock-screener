@@ -560,6 +560,21 @@ def _execute_scheduled_scan(
         }
         streamed: set[tuple[str, str, float]] = set()
 
+        def _viop_conflict(item: dict, direction: str) -> str:
+            """``ok``/``flip`` may be sent. ``same``/``blocked`` must not."""
+            from app.services.telegram_service import _is_viop_scan
+            from app.services.viop_perf import reverse_exit_enabled, viop_signal_conflict
+
+            universe = str(config.get("universe") or "")
+            custom = config.get("custom_source_universe")
+            if not _is_viop_scan(universe, custom, [item]):
+                return "ok"
+            return viop_signal_conflict(
+                str(item.get("symbol") or ""),
+                direction,
+                reverse_exit=reverse_exit_enabled(config),
+            )
+
         def _on_match(row) -> None:
             item = {"symbol": row.symbol, "price": row.price, "signals": row.signals}
             symbol = str(row.symbol or "").strip().upper()
@@ -568,6 +583,10 @@ def _execute_scheduled_scan(
                 return
             direction = _direction(row.signals)
             if direction is None:
+                return
+            conflict = _viop_conflict(item, direction)
+            if conflict in ("same", "blocked"):
+                logger.info("VIOP sinyal atlandı (%s): %s %s", conflict, symbol, direction)
                 return
             key = (symbol, direction, price)
             if key in streamed:
@@ -600,6 +619,10 @@ def _execute_scheduled_scan(
                 logger.exception("Early telegram failed for %s", symbol)
                 return
             streamed.add(key)
+            if conflict == "flip":
+                from app.services.viop_perf import close_open_as_reverse
+
+                close_open_as_reverse(symbol)
             _track_viop_signals(
                 sched,
                 config,
@@ -726,6 +749,11 @@ def _execute_scheduled_scan(
             direction = _direction(item.get("signals"))
             if direction is None or price is None or (symbol, direction, price) in streamed:
                 continue
+            conflict = _viop_conflict(item, direction)
+            if conflict in ("same", "blocked"):
+                logger.info("VIOP sinyal atlandı (%s): %s %s", conflict, symbol, direction)
+                continue
+            item["_viop_conflict"] = conflict
             pending_results.append(item)
         if notify_telegram and pending_results and (
             telegram_configured()
@@ -749,6 +777,11 @@ def _execute_scheduled_scan(
                 telegram_sent_count += int(sent or 0)
                 telegram_sent = telegram_sent_count > 0
                 if sent:
+                    from app.services.viop_perf import close_open_as_reverse
+
+                    for item in pending_results:
+                        if item.get("_viop_conflict") == "flip":
+                            close_open_as_reverse(str(item.get("symbol") or ""))
                     _track_viop_signals(
                         sched,
                         config,

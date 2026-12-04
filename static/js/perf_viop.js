@@ -49,7 +49,11 @@ function viopPerfRowHtml(r) {
       ? "Telegram’daki TP fiyatına geldi"
       : r.status === "sl"
         ? "Stop oldu"
-        : "";
+        : r.status === "reverse"
+          ? "Ters sinyal gelince kapatıldı"
+          : "";
+  const resText =
+    r.status === "tp" ? "TP" : r.status === "sl" ? "Stop" : r.status === "reverse" ? "Reverse" : "";
   const title = r.source ? ` title="${viopPerfEsc(r.source)}"` : "";
   return `<tr class="${rowCls}"${title}>
     <td>${viopPerfEsc(r.date)}</td>
@@ -65,7 +69,7 @@ function viopPerfRowHtml(r) {
     <td>${viopPerfEsc(viopPerfPct(r.max_change_pct))}</td>
     <td>${viopPerfEsc(r.days)} Gün</td>
     <td class="viop-perf-flag ${oneCls}" title="${viopPerfEsc(oneTitle)}">${r.reached_1pct ? "Evet" : ""}</td>
-    <td class="viop-perf-flag ${resCls}" title="${viopPerfEsc(resTitle)}">${r.status === "tp" ? "TP" : r.status === "sl" ? "Stop" : ""}</td>
+    <td class="viop-perf-flag ${resCls}" title="${viopPerfEsc(resTitle)}">${resText}</td>
     <td class="viop-perf-del">${
       typeof currentUser !== "undefined" && currentUser?.role === "admin"
         ? `<button type="button" data-viop-del="${r.id}" aria-label="${viopPerfEsc(`${r.contract} ${r.date} ${r.time} kaydını sil`)}" title="Sil">×</button>`

@@ -134,6 +134,79 @@ def backfill_level_modes(rows: list[ViopSignal], db) -> None:
         db.commit()
 
 
+def reverse_exit_enabled(config: dict | None) -> bool:
+    """Alarm's ``reverse_exit`` pine input. Missing means on, matching the script default."""
+    from app.services.pine_bias_ts import _as_bool
+
+    overrides = {}
+    if isinstance(config, dict):
+        raw = config.get("pine_input_overrides") or {}
+        if isinstance(raw, dict):
+            overrides = raw
+    if "reverse_exit" not in overrides:
+        return True
+    return _as_bool(overrides.get("reverse_exit"), True)
+
+
+def _open_signals(db, contract: str) -> list[ViopSignal]:
+    return (
+        db.query(ViopSignal)
+        .filter(ViopSignal.status == "open", ViopSignal.symbol == contract)
+        .all()
+    )
+
+
+def viop_signal_conflict(symbol: str, direction: str, *, reverse_exit: bool) -> str:
+    """How an open position on the same contract treats this signal.
+
+    ``ok`` no open position. ``same`` already open this way, drop it.
+    ``blocked`` opposite is open and reverse is off. ``flip`` opposite is open
+    and reverse is on: send, then close the old row.
+    """
+    contract = to_viop_continuous_symbol(symbol)
+    side = str(direction or "").strip().upper()
+    if not contract or side not in ("AL", "SAT"):
+        return "ok"
+    db = SessionLocal()
+    try:
+        opens = _open_signals(db, contract)
+        if not opens:
+            return "ok"
+        if any(str(row.direction or "").upper() == side for row in opens):
+            return "same"
+        return "flip" if reverse_exit else "blocked"
+    except Exception:
+        logger.exception("VIOP açık poz kontrolü başarısız, sinyal geçti")
+        return "ok"
+    finally:
+        db.close()
+
+
+def close_open_as_reverse(symbol: str) -> int:
+    """Close still-open rows of this contract because a reverse signal went out."""
+    contract = to_viop_continuous_symbol(symbol)
+    if not contract:
+        return 0
+    db = SessionLocal()
+    try:
+        opens = _open_signals(db, contract)
+        if not opens:
+            return 0
+        now = now_istanbul().replace(microsecond=0)
+        for row in opens:
+            row.status = "reverse"
+            row.closed_at = now
+        db.commit()
+        logger.info("VIOP reverse: %s açık %d poz kapatıldı", contract, len(opens))
+        return len(opens)
+    except Exception:
+        db.rollback()
+        logger.exception("VIOP reverse kapatma başarısız")
+        return 0
+    finally:
+        db.close()
+
+
 def record_viop_signals(
     *,
     scheduled_scan_id: int | None,
