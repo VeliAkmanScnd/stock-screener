@@ -23,6 +23,7 @@ from app.services.borsapy_client import (
     backtest_period_days,
     coverage_note,
     coverage_ok,
+    scan_range_text,
 )
 from app.services.pine_market_bias import (
     bias_signal_pack,
@@ -1925,6 +1926,7 @@ def run_bias_optimize(
         "grid_size": space,
         "sampling": sampling,
         "refine": plan,
+        "scan_range": scan_range_text(start, end),
         "requested_days": backtest_period_days(period),
         "actual_days": span_days,
         "coverage_ok": coverage_ok(period, span_days),
@@ -2137,6 +2139,7 @@ def run_bias_optimize(
         "grid_size": space,
         "sampling": sampling,
         "refine": {**plan, "tour_stats": tour_stats},
+        "scan_range": scan_range_text(start, end),
         "requested_days": backtest_period_days(period),
         "actual_days": span_days,
         "coverage_ok": coverage_ok(period, span_days),
@@ -2259,6 +2262,7 @@ def save_optimize_history(user_id: int, result: dict[str, Any]) -> int | None:
             "actual_days": result.get("actual_days"),
             "coverage_ok": result.get("coverage_ok"),
             "coverage_note": result.get("coverage_note"),
+            "scan_range": result.get("scan_range"),
             "reference": result.get("reference"),
             "cancelled": bool(result.get("cancelled")),
             "saved_count": len(kept),

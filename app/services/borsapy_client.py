@@ -342,6 +342,18 @@ def coverage_ok(period: str, span_days: int, *, ratio: float = 0.85) -> bool:
     return int(span_days or 0) >= int(want * ratio)
 
 
+def scan_range_text(start: Any = None, end: Any = None) -> str:
+    """'02.11.2026 → 04.12.2026' for the bars that were actually scanned."""
+    if start is None or end is None:
+        return ""
+    try:
+        s = pd.Timestamp(start)
+        e = pd.Timestamp(end)
+    except Exception:
+        return ""
+    return f"{s.strftime('%d.%m.%Y')} → {e.strftime('%d.%m.%Y')}"
+
+
 def coverage_note(
     timeframe: str,
     period: str,
@@ -350,7 +362,7 @@ def coverage_note(
     start: Any = None,
     end: Any = None,
 ) -> str:
-    """Warn when downloaded span is shorter than the selected period."""
+    """Say which dates were scanned when the feed is shorter than the selected period."""
     want = backtest_period_days(period)
     got = int(span_days or 0)
     if coverage_ok(period, got):
@@ -358,29 +370,26 @@ def coverage_note(
     want_mo = max(1, round(want / 30.5))
     got_mo = max(0, round(got / 30.5, 1))
     range_bit = ""
-    if start is not None and end is not None:
+    requested_bit = ""
+    rng = scan_range_text(start, end)
+    if rng:
+        range_bit = f" Taranabilen aralık: {rng}."
         try:
-            s = pd.Timestamp(start)
             e = pd.Timestamp(end)
-            range_bit = f" Gelen aralık: {s.strftime('%d.%m.%Y')} → {e.strftime('%d.%m.%Y')}."
+            asked = e - pd.Timedelta(days=want)
+            requested_bit = f" İstenen başlangıç: {asked.strftime('%d.%m.%Y')}."
         except Exception:
-            range_bit = ""
+            requested_bit = ""
+    base = (
+        f"Uyarı: {period} (~{want} gün / ~{want_mo} ay) istendi, TradingView yalnız "
+        f"~{got} gün (~{got_mo} ay) verdi.{requested_bit}{range_bit}"
+    )
     if timeframe == "15m":
         return (
-            f"Uyarı: {period} istendi (~{want} gün / ~{want_mo} ay) ama 15m TV oturumu "
-            f"yalnız ~{got} gün (~{got_mo} ay) verdi.{range_bit} "
-            "Bu kontratta 15m geçmişi TV tarafında kısa; 13 ay için 30m kullanın "
+            f"{base} Bu kontratta 15m geçmişi TV tarafında kısa; 13 ay için 30m kullanın "
             "veya sonuçları gelen from/to aralığıyla okuyun."
         )
-    if timeframe == "5m":
-        return (
-            f"Uyarı: {period} istendi (~{want} gün) ama 5m yalnız ~{got} gün geldi.{range_bit}"
-        )
-    if timeframe == "30m":
-        return (
-            f"Uyarı: {period} istendi (~{want} gün) ama 30m yalnız ~{got} gün geldi.{range_bit}"
-        )
-    return f"Uyarı: istenen {want} gün, gelen {got} gün.{range_bit}"
+    return base
 
 
 # One TV history call is bar-capped (~5–10k). 15m VIOP ~32 bars/day → ~8 months

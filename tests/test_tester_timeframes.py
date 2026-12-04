@@ -26,6 +26,20 @@ def test_viop_backtest_sources():
     assert borsapy_client._backtest_attempts("3m", 60) == [("3m", None)]
 
 
+def test_short_feed_note_names_the_scanned_range_and_the_requested_start():
+    from app.services.borsapy_client import coverage_note, scan_range_text
+
+    start = pd.Timestamp("2026-11-02 00:00")
+    end = pd.Timestamp("2026-12-04 23:59")
+    assert scan_range_text(start, end) == "02.11.2026 → 04.12.2026"
+    note = coverage_note("3m", "6mo", 32, start=start, end=end)
+    assert note.startswith("Uyarı: 6mo")
+    assert "İstenen başlangıç: 04.06.2026." in note
+    assert "Taranabilen aralık: 02.11.2026 → 04.12.2026." in note
+    # Enough history for the request: no note.
+    assert coverage_note("3m", "40d", 39, start=start, end=end) == ""
+
+
 def test_seven_minute_bars_come_out_on_a_7_minute_grid():
     idx = pd.date_range("2026-10-13 10:00", periods=120, freq="1min")
     frame = pd.DataFrame(

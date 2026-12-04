@@ -550,7 +550,10 @@ function renderOptResults(payload, live) {
     const act = optLastPayload.actual_days;
     const coverBit =
       req != null && act != null ? ` · veri ${act}/${req} gün` : "";
-    hint.textContent = `${optLastPayload.bars || 0} bar · ${optLastPayload.from || ""} → ${optLastPayload.to || ""}${coverBit} · ${comboBit} · ${passed} eşik geçti${liveBit}`;
+    const rangeBit = optLastPayload.scan_range
+      ? optLastPayload.scan_range
+      : `${optChartDate(optLastPayload.from)} → ${optChartDate(optLastPayload.to)}`;
+    hint.textContent = `Taranan aralık: ${rangeBit} · ${optLastPayload.bars || 0} bar${coverBit} · ${comboBit} · ${passed} eşik geçti${liveBit}`;
     hint.classList.toggle("error", optLastPayload.coverage_ok === false);
   }
   const coverEl = document.querySelector("#optCoverageWarn");
@@ -1133,6 +1136,9 @@ function finishOptJob(job) {
   let msg = passed
     ? `${passed} set eşikleri geçti.`
     : "Eşik geçen set yok; tabloda en yakın sonuçlar var.";
+  if (payload.coverage_ok === false && payload.coverage_note) {
+    msg = `${msg} ${payload.coverage_note}`;
+  }
   if (!passed && space > tested) {
     msg = `Eşik geçen set yok. ${tested} örnek, ${Number(space).toLocaleString("tr-TR")} olası — ızgarayı daraltın veya optimize edilmeyen eksenleri kapatın.`;
   }
