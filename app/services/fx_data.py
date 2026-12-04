@@ -204,14 +204,42 @@ def fetch_ohlcv_one_fx_backtest(
     elif timeframe == "3m":
         attempts = [("3m", None), ("1m", "3min")]
     elif timeframe == "7m":
-        attempts = [("1m", "7min")]
+        attempts = [("7m", None), ("1m", "7min")]
     elif timeframe == "10m":
-        attempts = [("5m", "10min"), ("1m", "10min")]
+        attempts = [("10m", None), ("5m", "10min"), ("1m", "10min")]
 
     asof = pd.Timestamp.now(tz="Europe/Istanbul")
     asof_naive = asof.tz_localize(None)
     end_ts = asof_naive.normalize() + pd.Timedelta(days=1)
     start_ts = end_ts - pd.Timedelta(days=want_days)
+
+    # Authenticated prodata + request_more_data reaches the same depth the
+    # TradingView chart shows (e.g. XAUUSD 3m back to ~2 Nov).
+    try:
+        from app.services.tv_history import TV_RESOLUTIONS, fetch_tv_ohlcv_deep
+
+        if timeframe in TV_RESOLUTIONS:
+            deep = fetch_tv_ohlcv_deep(
+                clean,
+                timeframe,
+                exchange=FX_BACKTEST_EXCHANGE,
+                start=start_ts,
+                end=end_ts,
+            )
+            deep_norm = _normalize_frame(deep) if deep is not None else None
+            if (
+                deep_norm is not None
+                and len(deep_norm) >= 30
+                and bar_spacing_matches(deep_norm.index, timeframe)
+            ):
+                try:
+                    span = max(0, int((deep_norm.index[-1] - deep_norm.index[0]).days))
+                except Exception:
+                    span = 0
+                if span >= min(want_days, 20) or len(deep_norm) >= 500:
+                    return deep_norm
+    except Exception as exc:
+        logger.warning("ICMARKETS deep history %s %s failed: %s", clean, timeframe, exc)
 
     def _download_chunked(interval: str) -> pd.DataFrame | None:
         # First take the provider's own period result. For some FX intervals it

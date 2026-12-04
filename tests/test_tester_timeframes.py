@@ -76,11 +76,19 @@ def test_fx_backtest_requests_the_right_source_interval():
 
     original_download = fx_data._download_one
     original_auth = borsapy_client.ensure_tradingview_auth
+    import app.services.tv_history as tv_history
+
+    original_deep = tv_history.fetch_tv_ohlcv_deep
     fx_data._download_one = fake_download
     borsapy_client.ensure_tradingview_auth = lambda: None
+    tv_history.fetch_tv_ohlcv_deep = lambda *a, **k: None
     try:
         fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "7m", period="60d")
-        assert calls and all(c[0] == "1m" for c in calls)
+        seen = []
+        for iv, _ in calls:
+            if not seen or seen[-1] != iv:
+                seen.append(iv)
+        assert seen == ["7m", "1m"]
         assert calls[0][1] == fx_data.FX_BACKTEST_EXCHANGE
 
         calls.clear()
@@ -89,7 +97,7 @@ def test_fx_backtest_requests_the_right_source_interval():
         for iv, _ in calls:
             if not seen or seen[-1] != iv:
                 seen.append(iv)
-        assert seen == ["5m", "1m"]
+        assert seen == ["10m", "5m", "1m"]
 
         calls.clear()
         fx_data.fetch_ohlcv_one_fx_backtest("EURUSD", "3m", period="60d")
@@ -101,3 +109,4 @@ def test_fx_backtest_requests_the_right_source_interval():
     finally:
         fx_data._download_one = original_download
         borsapy_client.ensure_tradingview_auth = original_auth
+        tv_history.fetch_tv_ohlcv_deep = original_deep

@@ -63,8 +63,19 @@ def ensure_tradingview_auth() -> bool:
         if "session_sign" in params:
             kwargs["session_sign"] = TRADINGVIEW_SESSION_SIGN
         bp.set_tradingview_auth(**kwargs)
+        # borsapy validates session against www.tradingview.com, which often
+        # returns a Guest shell without auth_token. Locale pages expose the JWT.
+        from app.services.tv_history import apply_tradingview_auth_token
+
+        token = apply_tradingview_auth_token()
         _tv_auth_applied = True
-        logger.info("borsapy TradingView auth applied (live BIST if subscribed)")
+        if token:
+            logger.info("borsapy TradingView auth applied with JWT (prodata)")
+        else:
+            logger.warning(
+                "borsapy TradingView session set but JWT missing; "
+                "intraday history will stay on the free-cluster depth"
+            )
         return True
     except Exception as exc:
         logger.warning("borsapy TradingView auth failed: %s", exc)
