@@ -48,3 +48,64 @@ def test_alma_iu_params_and_series_run():
     snap = alma_iu_snapshot(df, **params)
     assert "alma_iu_buy" in snap
     assert "pine_al" in snap
+
+
+def test_alma_iu_tester_exposes_pine_inputs():
+    from app.services.pine_params import pine_inputs_for_tester
+
+    code = Path("examples/alma_iu_322.pine").read_text(encoding="utf-8")
+    rows = pine_inputs_for_tester(code)
+    names = {r["name"] for r in rows}
+    for need in (
+        "rr",
+        "swing_left",
+        "swing_right",
+        "swing_lookback",
+        "sl_mode",
+        "tp_mode",
+        "reverse_opp",
+        "alma_len",
+        "alma_offset",
+        "alma_sigma",
+        "per_len",
+        "med_len",
+        "med_mult",
+        "use_s1",
+        "s1",
+        "s2",
+        "s3",
+        "imb_len",
+        "trend_length",
+        "rsi_length",
+        "atr_len",
+        "raise_stop",
+        "rr_trigger",
+        "beyond_pts",
+        "trail_after",
+        "flatten",
+    ):
+        assert need in names
+    assert "lots" not in names
+    assert "ColMode" not in names
+    assert "ic_symbol" not in names
+
+
+def test_pine_param_grid_expands_overrides():
+    from app.services.script_optimizer import _pine_override_combos
+
+    body = {
+        "pine_param_grid": {
+            "alma_len": {"type": "int", "enabled": True, "start": 20, "step": 4, "stop": 24},
+            "reverse_opp": {"type": "bool", "enabled": True, "mode": "both", "value": False},
+            "sl_mode": {
+                "type": "string",
+                "enabled": True,
+                "value": "Touch",
+                "values": ["Touch", "Bar close"],
+            },
+        }
+    }
+    combos = _pine_override_combos(body, max_combos=50)
+    assert combos is not None
+    assert len(combos) == 2 * 2 * 2
+    assert any(c["alma_len"] == 24 and c["reverse_opp"] is True and c["sl_mode"] == "Bar close" for c in combos)

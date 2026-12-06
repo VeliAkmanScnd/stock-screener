@@ -2372,6 +2372,19 @@ body {
   display: none;
 }
 
+.opt-pine-grid-wrap {
+  margin-top: 0.35rem;
+}
+.opt-pine-grid-wrap .pine-input-group-title {
+  grid-column: 1 / -1;
+  margin-top: 0.75rem;
+}
+.opt-pine-multi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.35rem;
+}
 .opt-range-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));

@@ -217,6 +217,7 @@ def list_pine_scripts(db: Session = Depends(get_db)):
             if not al_condition:
                 content = load_pine_content(r)
             elif al_source not in (
+                "alma_iu",
                 "bias_alma_guven",
                 "market_bias",
                 "bias_ts",
@@ -224,6 +225,7 @@ def list_pine_scripts(db: Session = Depends(get_db)):
                 "strong_fresh",
             ):
                 # Upgrade scripts that were saved as generic AL before dual engines.
+                from app.services.pine_alma_iu import is_alma_iu_script
                 from app.services.pine_bias_alma_guven import is_bias_alma_guven_script
                 from app.services.pine_market_bias import is_market_bias_script
                 from app.services.pine_bias_ts import is_bias_ts_script
@@ -231,7 +233,8 @@ def list_pine_scripts(db: Session = Depends(get_db)):
 
                 content = load_pine_content(r)
                 if not (
-                    is_bias_alma_guven_script(content)
+                    is_alma_iu_script(content)
+                    or is_bias_alma_guven_script(content)
                     or is_market_bias_script(content)
                     or is_bias_ts_script(content)
                     or is_guven_skoru_script(content)
@@ -245,6 +248,7 @@ def list_pine_scripts(db: Session = Depends(get_db)):
                         "candle_green_first",
                         "merged_triple",
                         "choch_bullish",
+                        "alma_iu",
                         "bias_alma_guven",
                         "market_bias",
                         "bias_ts",

@@ -12,6 +12,17 @@ let optSearchPlan = null;
 let optPlanTimer = null;
 let optPlanSeq = 0;
 let optStrategies = [];
+let optPineParams = [];
+const OPT_PINE_DEFAULT_SCAN = new Set([
+  "rr",
+  "alma_len",
+  "per_len",
+  "med_len",
+  "med_mult",
+  "swing_left",
+  "reverse_opp",
+]);
+const OPT_PINE_SKIP_REF = new Set(["s1", "s2", "s3", "session_tz"]);
 
 const OPT_MAX_COMBOS = 50000;
 
@@ -249,8 +260,11 @@ async function loadOptSearchPlan() {
   const seq = (optPlanSeq += 1);
   if (body.strategy === "alma_iu" || body.pine_script_id) {
     optSearchPlan = { mode: "alma_iu", tours: 1 };
-    hint.textContent =
-      "ALMA_IU ızgarası: Alma / Median / Percentile / RR / Swing / Reverse kombinasyonları taranır (Bias HA turları yok).";
+    const grid = body.pine_param_grid || {};
+    const scanned = Object.entries(grid).filter(([, s]) => s && s.enabled).map(([k]) => k);
+    hint.textContent = scanned.length
+      ? `ALMA_IU Pine ızgarası: ${scanned.length} eksen taranıyor (${scanned.slice(0, 8).join(", ")}${scanned.length > 8 ? "…" : ""}). Diğer girdiler sabit.`
+      : "ALMA_IU: tarama kutusu açık girdi yok — script varsayılanlarıyla tek set çalışır. Kutuları açarak aralık tarayın.";
     return;
   }
   try {
@@ -299,6 +313,18 @@ function applyOptFlags(flags) {
 }
 
 function pineOverridesFromRow(params) {
+  if (params?.pine_overrides && typeof params.pine_overrides === "object") {
+    return {
+      strategy: params.strategy || "alma_iu",
+      pine_overrides: params.pine_overrides,
+      ha_len: params.ha_len,
+      ha_len2: params.ha_len2,
+      osc_len: params.osc_len,
+      rrMult: params.rrMult,
+      swingBars: params.swingBars,
+      reverse_exit: params.reverse_exit,
+    };
+  }
   return {
     ha_len: params.ha_len,
     ha_len2: params.ha_len2,
@@ -976,75 +1002,236 @@ function isAlmaIuStrategy() {
   return selectedOptStrategy().al_source === "alma_iu";
 }
 
+function pineDefaultNum(p) {
+  const raw = p.value ?? p.default ?? 0;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function pineDefaultStep(p) {
+  if (p.step !== undefined && p.step !== null && p.step !== "") return Number(p.step);
+  return p.type === "float" ? 0.1 : 1;
+}
+
+function renderOptPineGrid(parameters) {
+  const host = document.querySelector("#optPineGrid");
+  if (!host) return;
+  optPineParams = parameters || [];
+  if (!optPineParams.length) {
+    host.innerHTML = '<p class="hint">Bu script için taranabilir girdi bulunamadı.</p>';
+    return;
+  }
+  const groups = [];
+  const byGroup = new Map();
+  optPineParams.forEach((p) => {
+    const g = p.group || "General";
+    if (!byGroup.has(g)) {
+      byGroup.set(g, []);
+      groups.push(g);
+    }
+    byGroup.get(g).push(p);
+  });
+  host.innerHTML = groups
+    .map((group) => {
+      const rows = byGroup
+        .get(group)
+        .map((p) => {
+          const checked = OPT_PINE_DEFAULT_SCAN.has(p.name) ? " checked" : "";
+          const label = optEsc(p.label || p.name);
+          if (p.type === "bool") {
+            const on = p.value === true || p.value === "true";
+            return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="bool">
+              <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
+              <select class="opt-pine-bool">
+                <option value="false"${on ? "" : " selected"}>Kapalı</option>
+                <option value="true"${on ? " selected" : ""}>Açık</option>
+                <option value="both">Açık ve kapalı</option>
+              </select>
+            </div>`;
+          }
+          if (p.options?.length) {
+            const cur = String(p.value ?? p.default ?? p.options[0]);
+            const opts = p.options
+              .map((o) => {
+                const sel = String(o) === cur ? " selected" : "";
+                return `<option value="${optEsc(o)}"${sel}>${optEsc(o)}</option>`;
+              })
+              .join("");
+            const multi = p.options
+              .map((o) => {
+                const on = String(o) === cur ? " checked" : "";
+                return `<label class="opt-filter-check"><input type="checkbox" class="opt-pine-opt" value="${optEsc(o)}"${on} /><span>${optEsc(o)}</span></label>`;
+              })
+              .join("");
+            return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="string">
+              <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
+              <select class="opt-pine-single">${opts}</select>
+              <div class="opt-pine-multi" hidden>${multi}</div>
+            </div>`;
+          }
+          if (p.type === "int" || p.type === "float") {
+            const v = pineDefaultNum(p);
+            const step = pineDefaultStep(p);
+            const min = p.min !== undefined ? ` min="${p.min}"` : "";
+            const max = p.max !== undefined ? ` max="${p.max}"` : "";
+            const stepAttr = ` step="${step}"`;
+            return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="${optEsc(p.type)}">
+              <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
+              <div class="opt-range-row" role="group" aria-label="${label}">
+                <label><span>Başlangıç</span><input type="number" class="opt-pine-from" value="${v}"${min}${max}${stepAttr} inputmode="decimal" /></label>
+                <label><span>Adım</span><input type="number" class="opt-pine-step" value="${step}"${stepAttr} inputmode="decimal" /></label>
+                <label><span>Bitiş</span><input type="number" class="opt-pine-to" value="${v}"${min}${max}${stepAttr} inputmode="decimal" /></label>
+              </div>
+            </div>`;
+          }
+          const text = optEsc(p.value ?? p.default ?? "");
+          return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="string">
+            <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable" disabled /><span>${label}</span></label>
+            <input type="text" class="opt-pine-text" value="${text}" />
+          </div>`;
+        })
+        .join("");
+      return `<div class="pine-input-group-title">${optEsc(group)}</div>${rows}`;
+    })
+    .join("");
+
+  host.querySelectorAll(".opt-pine-enable").forEach((el) => {
+    el.addEventListener("change", () => {
+      const field = el.closest("[data-opt-pine]");
+      const multi = field?.querySelector(".opt-pine-multi");
+      const single = field?.querySelector(".opt-pine-single");
+      if (multi && single) {
+        multi.hidden = !el.checked;
+        single.hidden = !!el.checked;
+      }
+      syncOptGridHint();
+    });
+  });
+}
+
+function collectOptPineParamGrid() {
+  const host = document.querySelector("#optPineGrid");
+  if (!host) return null;
+  const out = {};
+  host.querySelectorAll("[data-opt-pine]").forEach((field) => {
+    const name = field.getAttribute("data-opt-pine");
+    const type = field.getAttribute("data-opt-pine-type") || "float";
+    const enabled = !!field.querySelector(".opt-pine-enable")?.checked;
+    if (type === "bool") {
+      const mode = field.querySelector(".opt-pine-bool")?.value || "false";
+      out[name] = {
+        type: "bool",
+        enabled: enabled && mode === "both",
+        mode: mode === "both" ? "both" : "value",
+        value: mode === "true",
+      };
+      if (mode === "both") out[name].enabled = true;
+      return;
+    }
+    if (type === "string") {
+      const single = field.querySelector(".opt-pine-single");
+      const text = field.querySelector(".opt-pine-text");
+      if (text) {
+        out[name] = { type: "string", enabled: false, value: text.value };
+        return;
+      }
+      if (enabled) {
+        const vals = [...field.querySelectorAll(".opt-pine-opt:checked")].map((el) => el.value);
+        out[name] = {
+          type: "string",
+          enabled: vals.length > 1,
+          value: vals[0] ?? single?.value,
+          values: vals.length ? vals : [single?.value].filter((v) => v !== undefined),
+        };
+      } else {
+        out[name] = { type: "string", enabled: false, value: single?.value };
+      }
+      return;
+    }
+    const from = Number(field.querySelector(".opt-pine-from")?.value);
+    const step = Number(field.querySelector(".opt-pine-step")?.value);
+    const to = Number(field.querySelector(".opt-pine-to")?.value);
+    out[name] = {
+      type,
+      enabled,
+      start: from,
+      step: Number.isFinite(step) && step !== 0 ? step : type === "int" ? 1 : 0.1,
+      stop: Number.isFinite(to) ? to : from,
+    };
+  });
+  return out;
+}
+
+function collectOptPineReferenceOverrides() {
+  const grid = collectOptPineParamGrid() || {};
+  const out = {};
+  Object.entries(grid).forEach(([name, spec]) => {
+    if (OPT_PINE_SKIP_REF.has(name)) return;
+    if (spec.type === "bool") out[name] = !!spec.value;
+    else if (spec.type === "string") out[name] = spec.value;
+    else out[name] = spec.start;
+  });
+  return out;
+}
+
+async function loadOptPineParamsForStrategy() {
+  const pineWrap = document.querySelector("#optPineGridWrap");
+  const biasWrap = document.querySelector("#optBiasGridWrap");
+  const strat = selectedOptStrategy();
+  const pineId = strat.pine_script_id;
+  if (!pineId || strat.al_source === "market_bias") {
+    if (pineWrap) pineWrap.hidden = true;
+    if (biasWrap) biasWrap.hidden = false;
+    optPineParams = [];
+    return;
+  }
+  if (pineWrap) pineWrap.hidden = false;
+  if (biasWrap) biasWrap.hidden = true;
+  try {
+    const res = await apiFetch(`/api/optimize/strategies/${pineId}/params`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Pine girdileri alınamadı");
+    renderOptPineGrid(data.parameters || []);
+  } catch (err) {
+    const host = document.querySelector("#optPineGrid");
+    if (host) host.innerHTML = `<p class="hint">${optEsc(err.message || "Pine girdileri yüklenemedi")}</p>`;
+  }
+}
+
 function syncOptStrategyUi() {
   const alma = isAlmaIuStrategy();
   const setLabel = (id, text) => {
     const el = document.querySelector(id);
     if (el) el.textContent = text;
   };
-  setLabel("#optHaLenLabel", alma ? "Alma Length" : "HA periyot");
-  setLabel("#optHaLen2Label", alma ? "Median Period" : "HA smoothing");
-  setLabel("#optOscLenLabel", alma ? "Percentile Length" : "Oscillator");
   setLabel("#optRefHaLenLabel", alma ? "Alma" : "HA");
   setLabel("#optRefHaLen2Label", alma ? "Median" : "Smooth");
   setLabel("#optRefOscLenLabel", alma ? "Percentile" : "Osc");
   const gridHint = document.querySelector("#optGridSectionHint");
   if (gridHint) {
     gridHint.textContent = alma
-      ? "ALMA_IU tarama aralıkları: Alma / Median / Percentile / RR / Swing / Reverse. Kutu açıkken Başlangıç → Adım → Bitiş taranır."
+      ? "ALMA_IU: aşağıdaki Pine girdilerinin tamamı seçilebilir/taranabilir. Kutusu açık olanlar Başlangıç→Adım→Bitiş (veya Açık/Kapalı) ile taranır."
       : "Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.";
   }
-  const hideAxis = ["ha_htf", "exit_mode", "max_same", "require_bar", "tp_pct", "sl_pct"];
-  hideAxis.forEach((key) => {
-    document.querySelectorAll(`[data-opt-axis='${key}']`).forEach((el) => {
-      if (alma) el.hidden = true;
-      else if (key !== "tp_pct" && key !== "sl_pct") el.hidden = false;
-    });
+  // Manuel referans Bias-only fields
+  ["ha_htf", "exit_mode", "max_same", "require_bar", "tp_pct", "sl_pct"].forEach((key) => {
     document.querySelectorAll(`[data-opt-ref='${key}']`).forEach((el) => {
       el.hidden = !!alma;
     });
   });
-  if (!alma) syncOptExitFields();
-  if (alma) {
-    // Sensible ALMA_IU defaults on first switch if still Bias-sized.
-    const haFrom = Number(document.querySelector("#optHaLenFrom")?.value || 0);
-    if (haFrom >= 40) {
-      setOptRange("optHaLen", 20, 4, 36);
-      setOptRange("optHaLen2", 15, 3, 30);
-      setOptRange("optOscLen", 15, 3, 30);
-      setOptRange("optRr", 1.0, 0.2, 2.0);
-      setOptRange("optSwing", 2, 1, 4);
-      const rev = document.querySelector("#optReverse");
-      if (rev) rev.value = "false,true";
-      // Reference defaults for Pine script (Alma 24 / med 21 / RR 1 / swing 2).
-      const set = (id, val) => {
-        const el = document.querySelector(id);
-        if (el) el.value = val;
-      };
-      set("#optRefHaLen", 24);
-      set("#optRefHaLen2", 21);
-      set("#optRefOscLen", 21);
-      set("#optRefRr", 1);
-      set("#optRefSwing", 2);
-      set("#optRefReverse", "false");
-      applyOptFlags({
-        ha_len: true,
-        ha_len2: true,
-        osc_len: true,
-        ha_htf: false,
-        exit_mode: false,
-        rr_mult: true,
-        swing_bars: true,
-        tp_pct: false,
-        sl_pct: false,
-        max_same: false,
-        reverse_exit: true,
-        require_bar: false,
-      });
-    }
+  const refGrid = document.querySelector(".opt-ref-grid");
+  if (refGrid) refGrid.hidden = !!alma;
+  const refHint = document.querySelector("#optPeriodHint");
+  if (refHint && alma) {
+    refHint.dataset.biasHint = refHint.dataset.biasHint || refHint.textContent;
+    refHint.textContent =
+      "ALMA_IU referansı: parametre ızgarasındaki her girdinin başlangıç/tek değeri kullanılır (tabloda Ref).";
+  } else if (refHint && refHint.dataset.biasHint) {
+    refHint.textContent = refHint.dataset.biasHint;
   }
+  if (!alma) syncOptExitFields();
+  loadOptPineParamsForStrategy().then(() => syncOptGridHint());
   syncOptAxisUi();
-  syncOptGridHint();
 }
 
 async function loadOptStrategies() {
@@ -1071,6 +1258,11 @@ async function loadOptStrategies() {
 
 function collectOptBody() {
   const strat = selectedOptStrategy();
+  const pineGrid = isAlmaIuStrategy() ? collectOptPineParamGrid() : null;
+  const reference = collectOptReference();
+  if (pineGrid) {
+    reference.pine_overrides = collectOptPineReferenceOverrides();
+  }
   return {
     symbol: optCsv("#optSymbol"),
     timeframe: document.querySelector("#optTimeframe")?.value || "15m",
@@ -1079,6 +1271,7 @@ function collectOptBody() {
     side: document.querySelector("#optSide")?.value || "both",
     strategy: strat.al_source === "alma_iu" ? "alma_iu" : "bias",
     pine_script_id: strat.pine_script_id || null,
+    pine_param_grid: pineGrid,
     max_combos: Math.max(20, Math.min(OPT_MAX_COMBOS, Math.round(optNum("#optMaxCombos", OPT_MAX_COMBOS)))),
     scan_all: !!document.querySelector("#optScanAll")?.checked,
     min_win_rate: optNum("#optMinWinRate", 45),
@@ -1099,7 +1292,7 @@ function collectOptBody() {
     reverse_exit: document.querySelector("#optReverse")?.value || "true",
     require_bar: document.querySelector("#optRequireBar")?.value || "false",
     optimize: collectOptFlags(),
-    reference: collectOptReference(),
+    reference,
   };
 }
 

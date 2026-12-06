@@ -8,6 +8,26 @@ from typing import Any
 from app.services.pine_parser import PineInputParam, extract_pine_inputs
 
 HIDDEN_PINE_GROUPS = {"Visual", "Display Settings"}
+# Tester/backtest: ignore cosmetic + broker webhook fields.
+TESTER_HIDDEN_PINE_GROUPS = HIDDEN_PINE_GROUPS | {"Webhook", "Visual"}
+TESTER_HIDDEN_PINE_NAMES = {"lots", "oz_per_lot_in", "ic_symbol", "show_iu_cloud", "ColMode"}
+
+
+def pine_inputs_for_tester(
+    pine_code: str, saved_defaults: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Pine inputs exposed on the Market Bias / script tester grid."""
+    rows = pine_inputs_for_api(pine_code, saved_defaults)
+    out = []
+    for row in rows:
+        if row.get("group") in TESTER_HIDDEN_PINE_GROUPS:
+            continue
+        if row.get("name") in TESTER_HIDDEN_PINE_NAMES:
+            continue
+        if row.get("type") == "color":
+            continue
+        out.append(row)
+    return out
 
 
 def _strip_quotes(val: str) -> str:

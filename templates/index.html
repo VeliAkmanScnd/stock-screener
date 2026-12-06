@@ -1210,7 +1210,11 @@
           </div>
           <h3 class="opt-subhead">Parametre ızgarası</h3>
           <p class="hint" id="optGridSectionHint">Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.</p>
-          <div class="opt-range-grid">
+          <div id="optPineGridWrap" class="opt-pine-grid-wrap" hidden>
+            <p class="hint">Pine script girdileri. Kutusu açık olanlar taranır; kapalı olanlar tek değer (başlangıç) olarak sabitlenir. Visual / Webhook alanları backtest’e alınmaz.</p>
+            <div id="optPineGrid" class="opt-range-grid"></div>
+          </div>
+          <div id="optBiasGridWrap" class="opt-range-grid">
             <div class="field" data-opt-axis="ha_len">
               <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLenOn" checked /><span id="optHaLenLabel">HA periyot</span></label>
               <div class="opt-range-row" role="group" aria-label="HA periyot aralığı">

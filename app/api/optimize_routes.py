@@ -48,6 +48,7 @@ class OptimizeBody(BaseModel):
     require_bar: Any = None
     max_same: Any = None
     med_mult: Any = None
+    pine_param_grid: dict[str, Any] | None = None
     optimize: dict[str, bool] | None = None
     reference: dict[str, Any] | None = None
 
@@ -123,6 +124,30 @@ def optimize_strategies(_user: User = Depends(get_current_user_light)):
 
     rows = list_tester_strategies()
     return {"count": len(rows), "strategies": rows}
+
+
+@router.get("/strategies/{script_id}/params")
+def optimize_strategy_params(
+    script_id: int,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user_light),
+):
+    """Pine inputs for the tester grid (ranges / toggles)."""
+    from app.database import PineScript
+    from app.services.pine_params import parse_saved_input_defaults, pine_inputs_for_tester
+    from app.services.pine_storage import load_pine_content
+
+    row = db.query(PineScript).filter(PineScript.id == int(script_id)).first()
+    if not row:
+        raise HTTPException(404, "Pine script bulunamadı")
+    content = load_pine_content(row)
+    saved = parse_saved_input_defaults(row.input_defaults)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "al_source": row.al_source,
+        "parameters": pine_inputs_for_tester(content, saved),
+    }
 
 
 class OptimizePlanBody(OptimizeBody):

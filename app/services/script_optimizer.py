@@ -97,8 +97,8 @@ def _load_pine(pine_script_id: int) -> tuple[str, str, str]:
         db.close()
 
 
-def _alma_grid(body: dict[str, Any], base: dict[str, Any]) -> dict[str, list]:
-    """Reuse Bias form axes: ha_len→alma_len, ha_len2→med_len, osc→per_len, rr, swing, reverse."""
+def _alma_grid_legacy(body: dict[str, Any], base: dict[str, Any]) -> dict[str, list]:
+    """Fallback when UI still sends Bias-shaped axes."""
     flags = body.get("optimize") if isinstance(body.get("optimize"), dict) else {}
 
     def on(key: str, default: bool = True) -> bool:
@@ -119,29 +119,20 @@ def _alma_grid(body: dict[str, Any], base: dict[str, Any]) -> dict[str, list]:
     else:
         rev_vals = [str(rev_raw).strip().lower() in ("true", "1", "yes", "on")]
 
-    grid = {
+    return {
         "alma_len": alma_vals if on("ha_len") else [alma_vals[0]],
         "med_len": med_vals if on("ha_len2") else [med_vals[0]],
         "per_len": per_vals if on("osc_len") else [per_vals[0]],
         "rr": rr_vals if on("rr_mult") else [rr_vals[0]],
         "swing_left": swing_vals if on("swing_bars") else [swing_vals[0]],
         "reverse_opp": rev_vals if on("reverse_exit") else [rev_vals[0]],
+        "med_mult": [base["med_mult"]],
     }
-    # med_mult: keep script default unless body carries it
-    med_mult = body.get("med_mult")
-    if med_mult is not None:
-        grid["med_mult"] = _values_from_spec(med_mult, integer=False, fallback=[base["med_mult"]])
-    else:
-        grid["med_mult"] = [base["med_mult"]]
-    return grid
 
 
 def _expand_grid(grid: dict[str, list], max_combos: int) -> list[dict[str, Any]]:
     keys = list(grid.keys())
-    values = [list(grid[k]) for k in keys]
-    space = 1
-    for vals in values:
-        space *= max(1, len(vals))
+    values = [list(grid[k]) or [None] for k in keys]
     combos = []
     for row in itertools.product(*values):
         combos.append(dict(zip(keys, row)))
@@ -150,20 +141,69 @@ def _expand_grid(grid: dict[str, list], max_combos: int) -> list[dict[str, Any]]
     return combos
 
 
-def _row_from_alma(params: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
+def _pine_override_combos(body: dict[str, Any], max_combos: int) -> list[dict[str, Any]] | None:
+    """Build Pine input override combos from tester `pine_param_grid`."""
+    from app.services.bias_optimizer import numeric_span
+
+    raw = body.get("pine_param_grid")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    axes: dict[str, list[Any]] = {}
+    for name, spec in raw.items():
+        if not isinstance(spec, dict):
+            continue
+        key = str(name)
+        typ = str(spec.get("type") or "float").lower()
+        enabled = bool(spec.get("enabled"))
+        if typ in ("int", "float"):
+            start = spec.get("start", spec.get("value"))
+            stop = spec.get("stop", start)
+            step = spec.get("step", 1 if typ == "int" else 0.1)
+            if start is None:
+                continue
+            if enabled:
+                vals = numeric_span(start, stop, step, integer=(typ == "int"))
+            else:
+                cast = int if typ == "int" else float
+                try:
+                    vals = [cast(start)]
+                except (TypeError, ValueError):
+                    continue
+            axes[key] = vals or [start]
+        elif typ == "bool":
+            mode = str(spec.get("mode") or "value").lower()
+            if enabled and mode in ("both", "true,false", "true, false"):
+                axes[key] = [True, False]
+            else:
+                axes[key] = [bool(spec.get("value"))]
+        else:
+            if enabled and isinstance(spec.get("values"), list) and spec["values"]:
+                axes[key] = list(spec["values"])
+            else:
+                axes[key] = [spec.get("value")]
+    if not axes:
+        return None
+    return _expand_grid(axes, max_combos)
+
+
+def _row_from_alma(
+    params: dict[str, Any],
+    metrics: dict[str, Any],
+    *,
+    pine_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     swing = int(params.get("swing_left") or 2)
-    return {
-        **metrics,
+    public = {
         "ha_len": int(params.get("alma_len") or 0),
         "ha_len2": int(params.get("med_len") or 0),
         "osc_len": int(params.get("per_len") or 0),
         "ha_htf": "",
-        "exitMode": "Swing RR",
+        "exitMode": str(params.get("sl_mode") or "Touch"),
         "rrMult": float(params.get("rr") or 0),
         "swingBars": swing,
         "tp_pct": 0.0,
         "sl_pct": 0.0,
-        "max_same": 1,
+        "maxSame": 1,
         "reverse_exit": bool(params.get("reverse_opp")),
         "require_bar": False,
         "alma_len": int(params.get("alma_len") or 0),
@@ -171,6 +211,13 @@ def _row_from_alma(params: dict[str, Any], metrics: dict[str, Any]) -> dict[str,
         "per_len": int(params.get("per_len") or 0),
         "med_mult": float(params.get("med_mult") or 0),
         "strategy": ALMA_IU_SOURCE,
+    }
+    if pine_overrides:
+        public["pine_overrides"] = pine_overrides
+        public["strategy"] = ALMA_IU_SOURCE
+    return {
+        **metrics,
+        "params": public,
     }
 
 
@@ -211,12 +258,18 @@ def run_alma_iu_optimize(
     if isinstance(body.get("pine_input_overrides"), dict):
         overrides.update(body["pine_input_overrides"])
     base = alma_iu_params_from_script(pine_code, overrides)
-    grid = _alma_grid(body, base)
     max_combos = max(1, min(50000, int(body.get("max_combos") or 500)))
-    combos = _expand_grid(grid, max_combos)
-    space = 1
-    for vals in grid.values():
-        space *= max(1, len(vals))
+    pine_combos = _pine_override_combos(body, max_combos)
+    use_pine_grid = pine_combos is not None
+    if use_pine_grid:
+        combos = pine_combos
+        space = len(combos)
+    else:
+        grid = _alma_grid_legacy(body, base)
+        combos = _expand_grid(grid, max_combos)
+        space = 1
+        for vals in grid.values():
+            space *= max(1, len(vals))
 
     feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
     if on_progress:
@@ -272,29 +325,28 @@ def run_alma_iu_optimize(
     scan_all = bool(body.get("scan_all"))
 
     ref_raw = body.get("reference") if isinstance(body.get("reference"), dict) else {}
-    ref_combo = None
+    ref_override = None
     if ref_raw.get("enabled", True):
-        swing = int(ref_raw.get("swing_bars") or base["swing_left"])
-        ref_combo = {
-            "alma_len": int(ref_raw.get("ha_len") or base["alma_len"]),
-            "med_len": int(ref_raw.get("ha_len2") or base["med_len"]),
-            "per_len": int(ref_raw.get("osc_len") or base["per_len"]),
-            "rr": float(ref_raw.get("rr_mult") or base["rr"]),
-            "swing_left": swing,
-            "reverse_opp": str(ref_raw.get("reverse_exit", base["reverse_opp"])).lower()
-            in ("true", "1", "yes", "on"),
-            "med_mult": float(base["med_mult"]),
-        }
+        if use_pine_grid and isinstance(ref_raw.get("pine_overrides"), dict):
+            ref_override = dict(ref_raw["pine_overrides"])
+        else:
+            swing = int(ref_raw.get("swing_bars") or base["swing_left"])
+            ref_override = {
+                "alma_len": int(ref_raw.get("ha_len") or base["alma_len"]),
+                "med_len": int(ref_raw.get("ha_len2") or base["med_len"]),
+                "per_len": int(ref_raw.get("osc_len") or base["per_len"]),
+                "rr": float(ref_raw.get("rr_mult") or base["rr"]),
+                "swing_left": swing,
+                "swing_right": swing,
+                "reverse_opp": str(ref_raw.get("reverse_exit", base["reverse_opp"])).lower()
+                in ("true", "1", "yes", "on"),
+                "med_mult": float(base["med_mult"]),
+            }
 
     work_combos: list[tuple[dict[str, Any], bool]] = []
-    if ref_combo is not None:
-        work_combos.append((ref_combo, True))
+    if ref_override is not None:
+        work_combos.append((ref_override, True))
     for combo in combos:
-        if ref_combo and all(
-            combo.get(k) == ref_combo.get(k)
-            for k in ("alma_len", "med_len", "per_len", "rr", "swing_left", "reverse_opp")
-        ):
-            continue
         work_combos.append((combo, False))
     total = max(1, len(work_combos))
 
@@ -303,13 +355,20 @@ def run_alma_iu_optimize(
             raise OptimizeCancelled("Tarama durduruldu")
         tested += 1
         try:
-            params = {
-                **base,
-                **combo,
-                "swing_right": int(combo.get("swing_left") or base["swing_right"]),
-                "allow_long": side in ("buy", "both"),
-                "allow_short": side in ("sell", "both"),
-            }
+            if use_pine_grid:
+                pine_over = {**overrides, **combo}
+                params = alma_iu_params_from_script(pine_code, pine_over)
+            else:
+                pine_over = dict(combo)
+                params = {
+                    **base,
+                    **combo,
+                    "swing_right": int(combo.get("swing_left") or base["swing_right"]),
+                    "allow_long": side in ("buy", "both"),
+                    "allow_short": side in ("sell", "both"),
+                }
+            params["allow_long"] = side in ("buy", "both")
+            params["allow_short"] = side in ("sell", "both")
             series = alma_iu_series(frame, **params)
             metrics = _sanitize_metrics(summarize_bias_trades(series.get("trades") or []))
             ok = (
@@ -319,15 +378,15 @@ def run_alma_iu_optimize(
                 and metrics["net_profit_pct"] >= filters["min_profit"]
                 and metrics["max_drawdown"] <= filters["max_drawdown"]
             )
-            row = _row_from_alma(params, metrics)
+            row = _row_from_alma(params, metrics, pine_overrides=pine_over if use_pine_grid else None)
+            row["passed"] = bool(ok)
             if is_ref:
                 row["tag"] = "referans"
                 refs.append(row)
-            if ok or scan_all or is_ref:
-                if ok and not is_ref:
+            elif ok or scan_all:
+                if ok:
                     passed += 1
-                if not is_ref:
-                    rows.append(row)
+                rows.append(row)
         except Exception as exc:
             errors += 1
             if not first_error:
@@ -373,23 +432,27 @@ def chart_alma_iu_combo(
     frame = prepare_backtest_ohlcv(df)
     if frame is None or frame.empty:
         raise RuntimeError("OHLCV hazırlanamadı")
-    # Accept Bias-shaped public params from the results table.
-    mapped = {
-        "alma_len": int(params.get("alma_len") or params.get("ha_len") or 24),
-        "med_len": int(params.get("med_len") or params.get("ha_len2") or 21),
-        "per_len": int(params.get("per_len") or params.get("osc_len") or 21),
-        "rr": float(params.get("rr") or params.get("rrMult") or params.get("rr_mult") or 1.0),
-        "swing_left": int(params.get("swing_left") or params.get("swingBars") or params.get("swing_bars") or 2),
-        "reverse_opp": bool(
-            params.get("reverse_opp")
-            if "reverse_opp" in params
-            else params.get("reverse_exit", False)
-        ),
-        "med_mult": float(params.get("med_mult") or 1.8),
-    }
-    mapped["swing_right"] = mapped["swing_left"]
-    base = alma_iu_params_from_script(pine_code, mapped)
-    engine = {**base, **mapped}
+    # Prefer full Pine overrides from a tester row; else Bias-shaped public params.
+    pine_over = params.get("pine_overrides") if isinstance(params.get("pine_overrides"), dict) else None
+    if pine_over:
+        engine = alma_iu_params_from_script(pine_code, pine_over)
+    else:
+        mapped = {
+            "alma_len": int(params.get("alma_len") or params.get("ha_len") or 24),
+            "med_len": int(params.get("med_len") or params.get("ha_len2") or 21),
+            "per_len": int(params.get("per_len") or params.get("osc_len") or 21),
+            "rr": float(params.get("rr") or params.get("rrMult") or params.get("rr_mult") or 1.0),
+            "swing_left": int(params.get("swing_left") or params.get("swingBars") or params.get("swing_bars") or 2),
+            "reverse_opp": bool(
+                params.get("reverse_opp")
+                if "reverse_opp" in params
+                else params.get("reverse_exit", False)
+            ),
+            "med_mult": float(params.get("med_mult") or 1.8),
+        }
+        mapped["swing_right"] = mapped["swing_left"]
+        base = alma_iu_params_from_script(pine_code, mapped)
+        engine = {**base, **mapped}
     series = alma_iu_series(frame, **engine)
     trades = list(series.get("trades") or [])
     metrics = _sanitize_metrics(summarize_bias_trades(trades, start_equity=start_equity))

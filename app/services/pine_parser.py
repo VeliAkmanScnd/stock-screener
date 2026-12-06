@@ -50,7 +50,7 @@ def _input_defaults(code: str) -> dict[str, str]:
 
 
 _INPUT_CALL = re.compile(
-    r"(\w+)\s*=\s*(?:[A-Za-z_]\w*\(\s*)?input(?:\.(int|float|bool|string|source|timeframe|color))?\(",
+    r"(\w+)\s*=\s*(?:[A-Za-z_]\w*\(\s*)?input(?:\.(int|float|bool|string|source|timeframe|color|session))?\(",
     flags=re.I,
 )
 
@@ -127,7 +127,10 @@ def _strip_pine_quotes(val: str) -> str:
 
 def _infer_input_kind(typed: str | None, default: str) -> str:
     if typed:
-        return typed.lower()
+        t = typed.lower()
+        if t == "session":
+            return "string"
+        return t
     d = default.strip().lower()
     if d in ("true", "false"):
         return "bool"
