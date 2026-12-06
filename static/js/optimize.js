@@ -1445,14 +1445,27 @@ function collectOptPineReferenceOverrides() {
   return out;
 }
 
+function setOptPanelHidden(el, hide) {
+  if (!el) return;
+  el.hidden = !!hide;
+  el.classList.toggle("opt-panel-hidden", !!hide);
+  if (hide) {
+    el.style.setProperty("display", "none", "important");
+    el.setAttribute("aria-hidden", "true");
+  } else {
+    el.style.removeProperty("display");
+    el.removeAttribute("aria-hidden");
+  }
+}
+
 function setOptBiasUiVisible(showBias) {
   const pineWrap = document.querySelector("#optPineGridWrap");
   const biasWrap = document.querySelector("#optBiasGridWrap");
   const refWrap = document.querySelector("#optRefWrap");
-  if (pineWrap) pineWrap.hidden = !!showBias;
-  if (biasWrap) biasWrap.hidden = !showBias;
-  // ALMA/Pine: hide whole Bias "Manuel referans / Taramaya dahil et" block.
-  if (refWrap) refWrap.hidden = !showBias;
+  // Pine mode: show only Pine grid. Bias axes + Manuel referans must stay gone.
+  setOptPanelHidden(pineWrap, !!showBias);
+  setOptPanelHidden(biasWrap, !showBias);
+  setOptPanelHidden(refWrap, !showBias);
 }
 
 async function loadOptPineParamsForStrategy() {
@@ -1475,6 +1488,9 @@ async function loadOptPineParamsForStrategy() {
   } catch (err) {
     const host = document.querySelector("#optPineGrid");
     if (host) host.innerHTML = `<p class="hint">${optEsc(err.message || "Pine girdileri yüklenemedi")}</p>`;
+  } finally {
+    // Re-assert after async paint — Bias wrap must not reappear under IU groups.
+    setOptBiasUiVisible(false);
   }
 }
 
@@ -1489,8 +1505,11 @@ function syncOptStrategyUi() {
       : "Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.";
   }
   if (!pineMode) syncOptExitFields();
-  loadOptPineParamsForStrategy().then(() => syncOptGridHint());
-  syncOptAxisUi();
+  loadOptPineParamsForStrategy().then(() => {
+    if (isOptPineMode()) setOptBiasUiVisible(false);
+    syncOptGridHint();
+  });
+  if (!pineMode) syncOptAxisUi();
 }
 
 async function loadOptStrategies() {

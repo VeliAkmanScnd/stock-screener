@@ -2372,15 +2372,6 @@ body {
   display: none;
 }
 
-/* Author display:grid must not override the HTML hidden attribute. */
-#optBiasGridWrap[hidden],
-#optPineGridWrap[hidden],
-#optRefWrap[hidden],
-.opt-pine-grid-wrap[hidden],
-.opt-range-grid[hidden] {
-  display: none !important;
-}
-
 .opt-pine-grid-wrap {
   margin-top: 0.35rem;
 }
@@ -2447,6 +2438,19 @@ body {
 
 .opt-range-grid > .field {
   margin-bottom: 0;
+}
+
+/* Must come AFTER .opt-range-grid { display:grid } — author grid was overriding [hidden]. */
+#optBiasGridWrap[hidden],
+#optBiasGridWrap.opt-panel-hidden,
+#optPineGridWrap[hidden],
+#optPineGridWrap.opt-panel-hidden,
+#optRefWrap[hidden],
+#optRefWrap.opt-panel-hidden,
+.opt-pine-grid-wrap[hidden],
+.opt-range-grid[hidden],
+.opt-panel-hidden {
+  display: none !important;
 }
 
 .opt-range-row {
