@@ -1052,17 +1052,21 @@ function renderOptPineSessionField(p, checked) {
   return `<div class="field opt-pine-session" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="session">
     <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
     <div class="opt-session-block">
-      <div class="opt-range-row" role="group" aria-label="${label} başlangıç">
-        <span class="opt-session-caption">Başlangıç saati</span>
-        <label><span>Başla</span><input type="time" class="opt-pine-start-from" value="${startClock}" step="60" /></label>
-        <label><span>Adım (dk)</span><input type="number" class="opt-pine-start-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
-        <label><span>Bitir</span><input type="time" class="opt-pine-start-to" value="${startClock}" step="60" /></label>
+      <div class="opt-session-line" role="group" aria-label="${label} başlangıç">
+        <div class="opt-session-caption">Başlangıç saati</div>
+        <div class="opt-range-row">
+          <label><span>İlk</span><input type="time" class="opt-pine-start-from" value="${startClock}" step="60" /></label>
+          <label><span>Adım (dk)</span><input type="number" class="opt-pine-start-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
+          <label><span>Son</span><input type="time" class="opt-pine-start-to" value="${startClock}" step="60" /></label>
+        </div>
       </div>
-      <div class="opt-range-row" role="group" aria-label="${label} bitiş">
-        <span class="opt-session-caption">Bitiş saati</span>
-        <label><span>Başla</span><input type="time" class="opt-pine-end-from" value="${endClock}" step="60" /></label>
-        <label><span>Adım (dk)</span><input type="number" class="opt-pine-end-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
-        <label><span>Bitir</span><input type="time" class="opt-pine-end-to" value="${endClock}" step="60" /></label>
+      <div class="opt-session-line" role="group" aria-label="${label} bitiş">
+        <div class="opt-session-caption">Bitiş saati</div>
+        <div class="opt-range-row">
+          <label><span>İlk</span><input type="time" class="opt-pine-end-from" value="${endClock}" step="60" /></label>
+          <label><span>Adım (dk)</span><input type="number" class="opt-pine-end-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
+          <label><span>Son</span><input type="time" class="opt-pine-end-to" value="${endClock}" step="60" /></label>
+        </div>
       </div>
       <p class="hint">Örnek: başlangıç 04:15 → 07:00, adım 15 dk. Kutu açıkken başlangıç×bitiş saat kombinasyonları taranır.</p>
     </div>
@@ -1099,7 +1103,7 @@ function renderOptPineGrid(parameters) {
           }
           if (p.type === "bool") {
             const on = p.value === true || p.value === "true";
-            return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="bool">
+            return `<div class="field opt-pine-bool-field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="bool">
               <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
               <select class="opt-pine-bool">
                 <option value="false"${on ? "" : " selected"}>Kapalı</option>

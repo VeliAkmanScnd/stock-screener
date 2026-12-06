@@ -2385,21 +2385,49 @@ body {
   gap: 0.35rem 0.75rem;
   margin-top: 0.35rem;
 }
+.opt-pine-bool-field {
+  max-width: 11rem;
+}
+.opt-pine-bool-field .opt-pine-bool {
+  width: auto;
+  max-width: 9.5rem;
+  min-width: 0;
+}
 .opt-pine-session {
   grid-column: 1 / -1;
 }
 .opt-session-block {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.55rem;
   margin-top: 0.35rem;
+  max-width: 28rem;
+}
+.opt-session-line {
+  display: grid;
+  gap: 0.25rem;
 }
 .opt-session-caption {
-  min-width: 9rem;
-  font-size: 0.85rem;
-  opacity: 0.85;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+.opt-pine-session .opt-range-row {
+  grid-template-columns: minmax(6.5rem, 1.2fr) minmax(4.5rem, 0.7fr) minmax(6.5rem, 1.2fr);
+  align-items: end;
 }
 .opt-pine-session input[type="time"] {
-  min-width: 7.5rem;
+  min-width: 0;
+  width: 100%;
+}
+.opt-pine-session input[type="number"] {
+  min-width: 0;
+  width: 100%;
+}
+.opt-pine-session .hint {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 .opt-range-grid {
   display: grid;
