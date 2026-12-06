@@ -141,6 +141,47 @@ def _expand_grid(grid: dict[str, list], max_combos: int) -> list[dict[str, Any]]
     return combos
 
 
+def _hhmm(minutes: int) -> str:
+    m = int(minutes) % (24 * 60)
+    return f"{m // 60:02d}{m % 60:02d}"
+
+
+def _session_values(spec: dict[str, Any]) -> list[str]:
+    """Expand session start/end minute ranges into TradingView `HHMM-HHMM` strings."""
+    from app.services.bias_optimizer import numeric_span
+
+    def _mins(raw: Any, fallback: int) -> int:
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return fallback
+
+    enabled = bool(spec.get("enabled"))
+    start0 = _mins(spec.get("start_from", spec.get("start")), 0)
+    end0 = _mins(spec.get("end_from", spec.get("end")), start0 + 60)
+    if not enabled:
+        return [f"{_hhmm(start0)}-{_hhmm(end0)}"]
+
+    start_step = max(1, _mins(spec.get("start_step", 30), 30))
+    end_step = max(1, _mins(spec.get("end_step", 30), 30))
+    start_to = _mins(spec.get("start_to", start0), start0)
+    end_to = _mins(spec.get("end_to", end0), end0)
+    starts = [int(v) for v in numeric_span(start0, start_to, start_step, integer=True)] or [start0]
+    ends = [int(v) for v in numeric_span(end0, end_to, end_step, integer=True)] or [end0]
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in starts:
+        for e in ends:
+            # Allow overnight windows (e.g. 2200-0200); skip empty same-minute windows.
+            if s == e:
+                continue
+            text = f"{_hhmm(s)}-{_hhmm(e)}"
+            if text not in seen:
+                seen.add(text)
+                out.append(text)
+    return out or [f"{_hhmm(start0)}-{_hhmm(end0)}"]
+
+
 def _pine_override_combos(body: dict[str, Any], max_combos: int) -> list[dict[str, Any]] | None:
     """Build Pine input override combos from tester `pine_param_grid`."""
     from app.services.bias_optimizer import numeric_span
@@ -155,7 +196,9 @@ def _pine_override_combos(body: dict[str, Any], max_combos: int) -> list[dict[st
         key = str(name)
         typ = str(spec.get("type") or "float").lower()
         enabled = bool(spec.get("enabled"))
-        if typ in ("int", "float"):
+        if typ == "session":
+            axes[key] = _session_values(spec)
+        elif typ in ("int", "float"):
             start = spec.get("start", spec.get("value"))
             stop = spec.get("stop", start)
             step = spec.get("step", 1 if typ == "int" else 0.1)

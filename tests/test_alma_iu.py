@@ -109,3 +109,27 @@ def test_pine_param_grid_expands_overrides():
     assert combos is not None
     assert len(combos) == 2 * 2 * 2
     assert any(c["alma_len"] == 24 and c["reverse_opp"] is True and c["sl_mode"] == "Bar close" for c in combos)
+
+
+def test_session_minute_ranges_expand_to_hhmm_windows():
+    from app.services.pine_params import pine_inputs_for_tester
+    from app.services.script_optimizer import _session_values
+
+    code = Path("examples/alma_iu_322.pine").read_text(encoding="utf-8")
+    rows = {r["name"]: r for r in pine_inputs_for_tester(code)}
+    assert rows["s1"]["type"] == "session"
+    vals = _session_values(
+        {
+            "enabled": True,
+            "start_from": 0,
+            "start_step": 60,
+            "start_to": 60,
+            "end_from": 420,
+            "end_step": 60,
+            "end_to": 480,
+        }
+    )
+    assert "0000-0700" in vals
+    assert "0000-0800" in vals
+    assert "0100-0800" in vals
+    assert "0000-0000" not in vals

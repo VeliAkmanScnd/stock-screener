@@ -999,7 +999,14 @@ function selectedOptStrategy() {
 }
 
 function isAlmaIuStrategy() {
-  return selectedOptStrategy().al_source === "alma_iu";
+  const row = selectedOptStrategy();
+  return row.al_source === "alma_iu" || String(row.key || "").startsWith("pine:");
+}
+
+function isPineTesterStrategy() {
+  const row = selectedOptStrategy();
+  if (row.al_source === "market_bias" && !row.pine_script_id) return false;
+  return !!row.pine_script_id || row.al_source === "alma_iu" || String(row.key || "").startsWith("pine:");
 }
 
 function pineDefaultNum(p) {
@@ -1011,6 +1018,47 @@ function pineDefaultNum(p) {
 function pineDefaultStep(p) {
   if (p.step !== undefined && p.step !== null && p.step !== "") return Number(p.step);
   return p.type === "float" ? 0.1 : 1;
+}
+
+function parseSessionMinutes(text) {
+  const m = String(text || "").trim().match(/^(\d{2})(\d{2})-(\d{2})(\d{2})$/);
+  if (!m) return { start: 0, end: 60 };
+  return {
+    start: Number(m[1]) * 60 + Number(m[2]),
+    end: Number(m[3]) * 60 + Number(m[4]),
+  };
+}
+
+function minutesToClock(mins) {
+  const m = ((Number(mins) % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(m / 60)).padStart(2, "0");
+  const mm = String(m % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function renderOptPineSessionField(p, checked) {
+  const label = optEsc(p.label || p.name);
+  const { start, end } = parseSessionMinutes(p.value ?? p.default ?? "0000-0800");
+  return `<div class="field opt-pine-session" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="session">
+    <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
+    <div class="opt-session-block">
+      <div class="opt-range-row" role="group" aria-label="${label} başlangıç">
+        <span class="opt-session-caption">Başlangıç saati (dk)</span>
+        <label><span>Düşük</span><input type="number" class="opt-pine-start-from" value="${start}" min="0" max="1439" step="1" inputmode="numeric" /></label>
+        <label><span>Adım</span><input type="number" class="opt-pine-start-step" value="30" min="1" max="240" step="1" inputmode="numeric" /></label>
+        <label><span>Yüksek</span><input type="number" class="opt-pine-start-to" value="${start}" min="0" max="1439" step="1" inputmode="numeric" /></label>
+        <span class="hint opt-session-clock">${minutesToClock(start)}</span>
+      </div>
+      <div class="opt-range-row" role="group" aria-label="${label} bitiş">
+        <span class="opt-session-caption">Bitiş saati (dk)</span>
+        <label><span>Düşük</span><input type="number" class="opt-pine-end-from" value="${end}" min="0" max="1439" step="1" inputmode="numeric" /></label>
+        <label><span>Adım</span><input type="number" class="opt-pine-end-step" value="30" min="1" max="240" step="1" inputmode="numeric" /></label>
+        <label><span>Yüksek</span><input type="number" class="opt-pine-end-to" value="${end}" min="0" max="1439" step="1" inputmode="numeric" /></label>
+        <span class="hint opt-session-clock">${minutesToClock(end)}</span>
+      </div>
+      <p class="hint">0=00:00, 480=08:00, 1439=23:59. Kutu açıkken başlangıç×bitiş kombinasyonları taranır.</p>
+    </div>
+  </div>`;
 }
 
 function renderOptPineGrid(parameters) {
@@ -1038,6 +1086,9 @@ function renderOptPineGrid(parameters) {
         .map((p) => {
           const checked = OPT_PINE_DEFAULT_SCAN.has(p.name) ? " checked" : "";
           const label = optEsc(p.label || p.name);
+          if (p.type === "session" || ["s1", "s2", "s3"].includes(p.name)) {
+            return renderOptPineSessionField(p, checked);
+          }
           if (p.type === "bool") {
             const on = p.value === true || p.value === "true";
             return `<div class="field" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="bool">
@@ -1107,6 +1158,15 @@ function renderOptPineGrid(parameters) {
       syncOptGridHint();
     });
   });
+  host.querySelectorAll(".opt-pine-session input[type=number]").forEach((el) => {
+    el.addEventListener("input", () => {
+      const row = el.closest(".opt-range-row");
+      const clock = row?.querySelector(".opt-session-clock");
+      if (!clock) return;
+      const from = row.querySelector(".opt-pine-start-from, .opt-pine-end-from");
+      if (from) clock.textContent = minutesToClock(from.value);
+    });
+  });
 }
 
 function collectOptPineParamGrid() {
@@ -1117,6 +1177,19 @@ function collectOptPineParamGrid() {
     const name = field.getAttribute("data-opt-pine");
     const type = field.getAttribute("data-opt-pine-type") || "float";
     const enabled = !!field.querySelector(".opt-pine-enable")?.checked;
+    if (type === "session") {
+      out[name] = {
+        type: "session",
+        enabled,
+        start_from: Number(field.querySelector(".opt-pine-start-from")?.value || 0),
+        start_step: Number(field.querySelector(".opt-pine-start-step")?.value || 30),
+        start_to: Number(field.querySelector(".opt-pine-start-to")?.value || 0),
+        end_from: Number(field.querySelector(".opt-pine-end-from")?.value || 60),
+        end_step: Number(field.querySelector(".opt-pine-end-step")?.value || 30),
+        end_to: Number(field.querySelector(".opt-pine-end-to")?.value || 60),
+      };
+      return;
+    }
     if (type === "bool") {
       const mode = field.querySelector(".opt-pine-bool")?.value || "false";
       out[name] = {
@@ -1166,27 +1239,50 @@ function collectOptPineReferenceOverrides() {
   const grid = collectOptPineParamGrid() || {};
   const out = {};
   Object.entries(grid).forEach(([name, spec]) => {
-    if (OPT_PINE_SKIP_REF.has(name)) return;
+    if (OPT_PINE_SKIP_REF.has(name) && spec.type !== "session") return;
     if (spec.type === "bool") out[name] = !!spec.value;
-    else if (spec.type === "string") out[name] = spec.value;
+    else if (spec.type === "session") {
+      const s = Math.max(0, Math.min(1439, Number(spec.start_from) || 0));
+      const e = Math.max(0, Math.min(1439, Number(spec.end_from) || 0));
+      const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
+      out[name] = `${hhmm(s)}-${hhmm(e)}`;
+    } else if (spec.type === "string") out[name] = spec.value;
     else out[name] = spec.start;
   });
   return out;
 }
 
-async function loadOptPineParamsForStrategy() {
+function setOptBiasUiVisible(showBias) {
   const pineWrap = document.querySelector("#optPineGridWrap");
   const biasWrap = document.querySelector("#optBiasGridWrap");
+  const refCard = document.querySelector(".opt-ref-bar")?.parentElement
+    ? null
+    : null;
+  if (pineWrap) pineWrap.hidden = !!showBias;
+  if (biasWrap) biasWrap.hidden = !showBias;
+  // Hide entire Bias manual-reference block when Pine strategy is active.
+  document.querySelectorAll(".opt-ref-bar, .opt-ref-grid").forEach((el) => {
+    el.hidden = !showBias;
+  });
+  const refHead = [...document.querySelectorAll(".opt-subhead")].find((el) =>
+    /Manuel referans/i.test(el.textContent || ""),
+  );
+  if (refHead) refHead.hidden = !showBias;
+  void refCard;
+}
+
+async function loadOptPineParamsForStrategy() {
   const strat = selectedOptStrategy();
   const pineId = strat.pine_script_id;
-  if (!pineId || strat.al_source === "market_bias") {
-    if (pineWrap) pineWrap.hidden = true;
-    if (biasWrap) biasWrap.hidden = false;
+  const pineMode = isPineTesterStrategy() && !!pineId && strat.al_source !== "market_bias";
+  if (!pineMode) {
+    setOptBiasUiVisible(true);
     optPineParams = [];
+    const host = document.querySelector("#optPineGrid");
+    if (host) host.innerHTML = "";
     return;
   }
-  if (pineWrap) pineWrap.hidden = false;
-  if (biasWrap) biasWrap.hidden = true;
+  setOptBiasUiVisible(false);
   try {
     const res = await apiFetch(`/api/optimize/strategies/${pineId}/params`);
     const data = await res.json().catch(() => ({}));
@@ -1199,37 +1295,27 @@ async function loadOptPineParamsForStrategy() {
 }
 
 function syncOptStrategyUi() {
-  const alma = isAlmaIuStrategy();
-  const setLabel = (id, text) => {
-    const el = document.querySelector(id);
-    if (el) el.textContent = text;
-  };
-  setLabel("#optRefHaLenLabel", alma ? "Alma" : "HA");
-  setLabel("#optRefHaLen2Label", alma ? "Median" : "Smooth");
-  setLabel("#optRefOscLenLabel", alma ? "Percentile" : "Osc");
+  const strat = selectedOptStrategy();
+  const pineMode = isPineTesterStrategy() && strat.al_source !== "market_bias";
+  // Hide Bias axes immediately so they never flash/stay visible while Pine loads.
+  setOptBiasUiVisible(!pineMode);
   const gridHint = document.querySelector("#optGridSectionHint");
   if (gridHint) {
-    gridHint.textContent = alma
-      ? "ALMA_IU: aşağıdaki Pine girdilerinin tamamı seçilebilir/taranabilir. Kutusu açık olanlar Başlangıç→Adım→Bitiş (veya Açık/Kapalı) ile taranır."
+    gridHint.textContent = pineMode
+      ? "ALMA_IU Pine girdileri: kutusu açık olanlar taranır. Session 1/2/3 için başlangıç ve bitiş saatlerini dakika cinsinden Düşük / Adım / Yüksek ile taratın."
       : "Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.";
   }
-  // Manuel referans Bias-only fields
-  ["ha_htf", "exit_mode", "max_same", "require_bar", "tp_pct", "sl_pct"].forEach((key) => {
-    document.querySelectorAll(`[data-opt-ref='${key}']`).forEach((el) => {
-      el.hidden = !!alma;
-    });
-  });
-  const refGrid = document.querySelector(".opt-ref-grid");
-  if (refGrid) refGrid.hidden = !!alma;
   const refHint = document.querySelector("#optPeriodHint");
-  if (refHint && alma) {
-    refHint.dataset.biasHint = refHint.dataset.biasHint || refHint.textContent;
-    refHint.textContent =
-      "ALMA_IU referansı: parametre ızgarasındaki her girdinin başlangıç/tek değeri kullanılır (tabloda Ref).";
-  } else if (refHint && refHint.dataset.biasHint) {
-    refHint.textContent = refHint.dataset.biasHint;
+  if (refHint) {
+    if (pineMode) {
+      refHint.dataset.biasHint = refHint.dataset.biasHint || refHint.textContent;
+      refHint.textContent =
+        "ALMA_IU referansı: Pine ızgarasındaki her girdinin düşük/tek değeri kullanılır (tabloda Ref). Bias HA ayarları bu stratejide yok.";
+    } else if (refHint.dataset.biasHint) {
+      refHint.textContent = refHint.dataset.biasHint;
+    }
   }
-  if (!alma) syncOptExitFields();
+  if (!pineMode) syncOptExitFields();
   loadOptPineParamsForStrategy().then(() => syncOptGridHint());
   syncOptAxisUi();
 }
@@ -1258,7 +1344,10 @@ async function loadOptStrategies() {
 
 function collectOptBody() {
   const strat = selectedOptStrategy();
-  const pineGrid = isAlmaIuStrategy() ? collectOptPineParamGrid() : null;
+  const pineGrid =
+    isPineTesterStrategy() && selectedOptStrategy().al_source !== "market_bias"
+      ? collectOptPineParamGrid()
+      : null;
   const reference = collectOptReference();
   if (pineGrid) {
     reference.pine_overrides = collectOptPineReferenceOverrides();

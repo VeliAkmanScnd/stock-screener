@@ -2385,6 +2385,23 @@ body {
   gap: 0.35rem 0.75rem;
   margin-top: 0.35rem;
 }
+.opt-pine-session {
+  grid-column: 1 / -1;
+}
+.opt-session-block {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+.opt-session-caption {
+  min-width: 9rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+.opt-session-clock {
+  align-self: end;
+  min-width: 3.2rem;
+}
 .opt-range-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));

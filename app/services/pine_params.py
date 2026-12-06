@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from app.services.pine_parser import PineInputParam, extract_pine_inputs
@@ -26,6 +27,14 @@ def pine_inputs_for_tester(
             continue
         if row.get("type") == "color":
             continue
+        # Session windows (e.g. s1="0000-0800") get a dedicated start/end minute scanner.
+        name = str(row.get("name") or "")
+        val = str(row.get("value") if row.get("value") is not None else row.get("default") or "")
+        if name in {"s1", "s2", "s3"} or (
+            isinstance(val, str) and re.fullmatch(r"\d{4}-\d{4}", val.strip())
+        ):
+            row = dict(row)
+            row["type"] = "session"
         out.append(row)
     return out
 
