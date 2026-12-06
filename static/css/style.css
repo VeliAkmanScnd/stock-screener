@@ -2398,9 +2398,8 @@ body {
   font-size: 0.85rem;
   opacity: 0.85;
 }
-.opt-session-clock {
-  align-self: end;
-  min-width: 3.2rem;
+.opt-pine-session input[type="time"] {
+  min-width: 7.5rem;
 }
 .opt-range-grid {
   display: grid;

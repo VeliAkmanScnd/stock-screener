@@ -1166,47 +1166,49 @@
               <input type="number" id="optMinTrades" min="1" max="200" value="10" />
             </label>
           </div>
-          <h3 class="opt-subhead">Manuel referans</h3>
-          <p class="hint" id="optPeriodHint">TradingView’deki kendi setinizi yazın; tarama onu her zaman dener ve tabloda Ref olarak işaretler. 15m’de TV oturumu çoğu VIOP’ta ~6–8 ay verir; 13 ay için 30m seçin. Kısa gelirse sonuçlarda kırmızı uyarı çıkar.</p>
-          <div class="opt-ref-bar">
-            <label class="opt-filter-check">
-              <input type="checkbox" id="optRefOn" checked />
-              <span>Taramaya dahil et</span>
-            </label>
-            <button type="button" class="btn secondary btn-sm" id="btnOptRefFromGrid">Izgara başlangıcını al</button>
-          </div>
-          <div class="opt-ref-grid">
-            <label class="field" data-opt-ref="ha_len"><span id="optRefHaLenLabel">HA</span><input type="number" id="optRefHaLen" value="100" min="2" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="ha_len2"><span id="optRefHaLen2Label">Smooth</span><input type="number" id="optRefHaLen2" value="100" min="2" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="osc_len"><span id="optRefOscLenLabel">Osc</span><input type="number" id="optRefOscLen" value="7" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="ha_htf"><span id="optRefHaHtfLabel">HTF</span><input type="number" id="optRefHaHtf" value="30" min="0" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="exit_mode">
-              <span>Çıkış</span>
-              <select id="optRefExitMode">
-                <option value="Swing RR" selected>Swing R/R</option>
-                <option value="Percent">Yüzde</option>
-                <option value="Points">Points</option>
-              </select>
-            </label>
-            <label class="field" data-opt-ref="rr"><span>RR</span><input type="number" id="optRefRr" value="1" min="0.1" step="any" inputmode="decimal" /></label>
-            <label class="field" data-opt-ref="swing"><span>Swing</span><input type="number" id="optRefSwing" value="4" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="tp_pct"><span>TP %</span><input type="number" id="optRefTpPct" value="2" min="0" step="any" inputmode="decimal" /></label>
-            <label class="field" data-opt-ref="sl_pct"><span>SL %</span><input type="number" id="optRefSlPct" value="1" min="0" step="any" inputmode="decimal" /></label>
-            <label class="field" data-opt-ref="max_same"><span>Max same</span><input type="number" id="optRefMaxSame" value="2" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field" data-opt-ref="reverse">
-              <span>Reverse</span>
-              <select id="optRefReverse">
-                <option value="true" selected>Açık</option>
-                <option value="false">Kapalı</option>
-              </select>
-            </label>
-            <label class="field" data-opt-ref="require_bar">
-              <span>Sinyal mumu</span>
-              <select id="optRefRequireBar">
-                <option value="false" selected>Kapalı</option>
-                <option value="true">Açık</option>
-              </select>
-            </label>
+          <div id="optRefWrap">
+            <h3 class="opt-subhead">Manuel referans</h3>
+            <p class="hint" id="optPeriodHint">TradingView’deki kendi setinizi yazın; tarama onu her zaman dener ve tabloda Ref olarak işaretler. 15m’de TV oturumu çoğu VIOP’ta ~6–8 ay verir; 13 ay için 30m seçin. Kısa gelirse sonuçlarda kırmızı uyarı çıkar.</p>
+            <div class="opt-ref-bar">
+              <label class="opt-filter-check">
+                <input type="checkbox" id="optRefOn" checked />
+                <span>Taramaya dahil et</span>
+              </label>
+              <button type="button" class="btn secondary btn-sm" id="btnOptRefFromGrid">Izgara başlangıcını al</button>
+            </div>
+            <div class="opt-ref-grid">
+              <label class="field" data-opt-ref="ha_len"><span id="optRefHaLenLabel">HA</span><input type="number" id="optRefHaLen" value="100" min="2" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="ha_len2"><span id="optRefHaLen2Label">Smooth</span><input type="number" id="optRefHaLen2" value="100" min="2" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="osc_len"><span id="optRefOscLenLabel">Osc</span><input type="number" id="optRefOscLen" value="7" min="1" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="ha_htf"><span id="optRefHaHtfLabel">HTF</span><input type="number" id="optRefHaHtf" value="30" min="0" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="exit_mode">
+                <span>Çıkış</span>
+                <select id="optRefExitMode">
+                  <option value="Swing RR" selected>Swing R/R</option>
+                  <option value="Percent">Yüzde</option>
+                  <option value="Points">Points</option>
+                </select>
+              </label>
+              <label class="field" data-opt-ref="rr"><span>RR</span><input type="number" id="optRefRr" value="1" min="0.1" step="any" inputmode="decimal" /></label>
+              <label class="field" data-opt-ref="swing"><span>Swing</span><input type="number" id="optRefSwing" value="4" min="1" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="tp_pct"><span>TP %</span><input type="number" id="optRefTpPct" value="2" min="0" step="any" inputmode="decimal" /></label>
+              <label class="field" data-opt-ref="sl_pct"><span>SL %</span><input type="number" id="optRefSlPct" value="1" min="0" step="any" inputmode="decimal" /></label>
+              <label class="field" data-opt-ref="max_same"><span>Max same</span><input type="number" id="optRefMaxSame" value="2" min="1" step="1" inputmode="numeric" /></label>
+              <label class="field" data-opt-ref="reverse">
+                <span>Reverse</span>
+                <select id="optRefReverse">
+                  <option value="true" selected>Açık</option>
+                  <option value="false">Kapalı</option>
+                </select>
+              </label>
+              <label class="field" data-opt-ref="require_bar">
+                <span>Sinyal mumu</span>
+                <select id="optRefRequireBar">
+                  <option value="false" selected>Kapalı</option>
+                  <option value="true">Açık</option>
+                </select>
+              </label>
+            </div>
           </div>
           <h3 class="opt-subhead">Parametre ızgarası</h3>
           <p class="hint" id="optGridSectionHint">Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.</p>

@@ -1036,27 +1036,35 @@ function minutesToClock(mins) {
   return `${hh}:${mm}`;
 }
 
+function clockToMinutes(text) {
+  const m = String(text || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return 0;
+  const hh = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = Math.max(0, Math.min(59, Number(m[2])));
+  return hh * 60 + mm;
+}
+
 function renderOptPineSessionField(p, checked) {
   const label = optEsc(p.label || p.name);
   const { start, end } = parseSessionMinutes(p.value ?? p.default ?? "0000-0800");
+  const startClock = minutesToClock(start);
+  const endClock = minutesToClock(end);
   return `<div class="field opt-pine-session" data-opt-pine="${optEsc(p.name)}" data-opt-pine-type="session">
     <label class="opt-field-head"><input type="checkbox" class="opt-pine-enable"${checked} /><span>${label}</span></label>
     <div class="opt-session-block">
       <div class="opt-range-row" role="group" aria-label="${label} başlangıç">
-        <span class="opt-session-caption">Başlangıç saati (dk)</span>
-        <label><span>Düşük</span><input type="number" class="opt-pine-start-from" value="${start}" min="0" max="1439" step="1" inputmode="numeric" /></label>
-        <label><span>Adım</span><input type="number" class="opt-pine-start-step" value="30" min="1" max="240" step="1" inputmode="numeric" /></label>
-        <label><span>Yüksek</span><input type="number" class="opt-pine-start-to" value="${start}" min="0" max="1439" step="1" inputmode="numeric" /></label>
-        <span class="hint opt-session-clock">${minutesToClock(start)}</span>
+        <span class="opt-session-caption">Başlangıç saati</span>
+        <label><span>Başla</span><input type="time" class="opt-pine-start-from" value="${startClock}" step="60" /></label>
+        <label><span>Adım (dk)</span><input type="number" class="opt-pine-start-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
+        <label><span>Bitir</span><input type="time" class="opt-pine-start-to" value="${startClock}" step="60" /></label>
       </div>
       <div class="opt-range-row" role="group" aria-label="${label} bitiş">
-        <span class="opt-session-caption">Bitiş saati (dk)</span>
-        <label><span>Düşük</span><input type="number" class="opt-pine-end-from" value="${end}" min="0" max="1439" step="1" inputmode="numeric" /></label>
-        <label><span>Adım</span><input type="number" class="opt-pine-end-step" value="30" min="1" max="240" step="1" inputmode="numeric" /></label>
-        <label><span>Yüksek</span><input type="number" class="opt-pine-end-to" value="${end}" min="0" max="1439" step="1" inputmode="numeric" /></label>
-        <span class="hint opt-session-clock">${minutesToClock(end)}</span>
+        <span class="opt-session-caption">Bitiş saati</span>
+        <label><span>Başla</span><input type="time" class="opt-pine-end-from" value="${endClock}" step="60" /></label>
+        <label><span>Adım (dk)</span><input type="number" class="opt-pine-end-step" value="15" min="1" max="240" step="1" inputmode="numeric" /></label>
+        <label><span>Bitir</span><input type="time" class="opt-pine-end-to" value="${endClock}" step="60" /></label>
       </div>
-      <p class="hint">0=00:00, 480=08:00, 1439=23:59. Kutu açıkken başlangıç×bitiş kombinasyonları taranır.</p>
+      <p class="hint">Örnek: başlangıç 04:15 → 07:00, adım 15 dk. Kutu açıkken başlangıç×bitiş saat kombinasyonları taranır.</p>
     </div>
   </div>`;
 }
@@ -1158,15 +1166,6 @@ function renderOptPineGrid(parameters) {
       syncOptGridHint();
     });
   });
-  host.querySelectorAll(".opt-pine-session input[type=number]").forEach((el) => {
-    el.addEventListener("input", () => {
-      const row = el.closest(".opt-range-row");
-      const clock = row?.querySelector(".opt-session-clock");
-      if (!clock) return;
-      const from = row.querySelector(".opt-pine-start-from, .opt-pine-end-from");
-      if (from) clock.textContent = minutesToClock(from.value);
-    });
-  });
 }
 
 function collectOptPineParamGrid() {
@@ -1181,12 +1180,12 @@ function collectOptPineParamGrid() {
       out[name] = {
         type: "session",
         enabled,
-        start_from: Number(field.querySelector(".opt-pine-start-from")?.value || 0),
-        start_step: Number(field.querySelector(".opt-pine-start-step")?.value || 30),
-        start_to: Number(field.querySelector(".opt-pine-start-to")?.value || 0),
-        end_from: Number(field.querySelector(".opt-pine-end-from")?.value || 60),
-        end_step: Number(field.querySelector(".opt-pine-end-step")?.value || 30),
-        end_to: Number(field.querySelector(".opt-pine-end-to")?.value || 60),
+        start_from: clockToMinutes(field.querySelector(".opt-pine-start-from")?.value || "00:00"),
+        start_step: Number(field.querySelector(".opt-pine-start-step")?.value || 15),
+        start_to: clockToMinutes(field.querySelector(".opt-pine-start-to")?.value || "00:00"),
+        end_from: clockToMinutes(field.querySelector(".opt-pine-end-from")?.value || "08:00"),
+        end_step: Number(field.querySelector(".opt-pine-end-step")?.value || 15),
+        end_to: clockToMinutes(field.querySelector(".opt-pine-end-to")?.value || "08:00"),
       };
       return;
     }
@@ -1255,20 +1254,11 @@ function collectOptPineReferenceOverrides() {
 function setOptBiasUiVisible(showBias) {
   const pineWrap = document.querySelector("#optPineGridWrap");
   const biasWrap = document.querySelector("#optBiasGridWrap");
-  const refCard = document.querySelector(".opt-ref-bar")?.parentElement
-    ? null
-    : null;
+  const refWrap = document.querySelector("#optRefWrap");
   if (pineWrap) pineWrap.hidden = !!showBias;
   if (biasWrap) biasWrap.hidden = !showBias;
-  // Hide entire Bias manual-reference block when Pine strategy is active.
-  document.querySelectorAll(".opt-ref-bar, .opt-ref-grid").forEach((el) => {
-    el.hidden = !showBias;
-  });
-  const refHead = [...document.querySelectorAll(".opt-subhead")].find((el) =>
-    /Manuel referans/i.test(el.textContent || ""),
-  );
-  if (refHead) refHead.hidden = !showBias;
-  void refCard;
+  // ALMA/Pine: hide whole Bias "Manuel referans / Taramaya dahil et" block.
+  if (refWrap) refWrap.hidden = !showBias;
 }
 
 async function loadOptPineParamsForStrategy() {
@@ -1302,18 +1292,8 @@ function syncOptStrategyUi() {
   const gridHint = document.querySelector("#optGridSectionHint");
   if (gridHint) {
     gridHint.textContent = pineMode
-      ? "ALMA_IU Pine girdileri: kutusu açık olanlar taranır. Session 1/2/3 için başlangıç ve bitiş saatlerini dakika cinsinden Düşük / Adım / Yüksek ile taratın."
+      ? "ALMA_IU Pine girdileri: kutusu açık olanlar taranır. Session saatleri HH:MM; yalnız adım dakika (örn. 04:15→07:00 adım 15)."
       : "Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.";
-  }
-  const refHint = document.querySelector("#optPeriodHint");
-  if (refHint) {
-    if (pineMode) {
-      refHint.dataset.biasHint = refHint.dataset.biasHint || refHint.textContent;
-      refHint.textContent =
-        "ALMA_IU referansı: Pine ızgarasındaki her girdinin düşük/tek değeri kullanılır (tabloda Ref). Bias HA ayarları bu stratejide yok.";
-    } else if (refHint.dataset.biasHint) {
-      refHint.textContent = refHint.dataset.biasHint;
-    }
   }
   if (!pineMode) syncOptExitFields();
   loadOptPineParamsForStrategy().then(() => syncOptGridHint());
@@ -1348,10 +1328,9 @@ function collectOptBody() {
     isPineTesterStrategy() && selectedOptStrategy().al_source !== "market_bias"
       ? collectOptPineParamGrid()
       : null;
-  const reference = collectOptReference();
-  if (pineGrid) {
-    reference.pine_overrides = collectOptPineReferenceOverrides();
-  }
+  const reference = pineGrid
+    ? { enabled: true, pine_overrides: collectOptPineReferenceOverrides() }
+    : collectOptReference();
   return {
     symbol: optCsv("#optSymbol"),
     timeframe: document.querySelector("#optTimeframe")?.value || "15m",
