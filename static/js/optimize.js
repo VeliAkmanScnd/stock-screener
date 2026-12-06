@@ -13,6 +13,8 @@ let optPlanTimer = null;
 let optPlanSeq = 0;
 let optStrategies = [];
 let optPineParams = [];
+/** Detached Bias grid mount point while ALMA/Pine UI is active. */
+let optBiasMount = null;
 const OPT_PINE_DEFAULT_SCAN = new Set([
   "rr",
   "alma_len",
@@ -1458,14 +1460,41 @@ function setOptPanelHidden(el, hide) {
   }
 }
 
+function detachOptBiasGrid() {
+  const biasWrap = document.querySelector("#optBiasGridWrap");
+  if (!biasWrap || !biasWrap.isConnected) return;
+  optBiasMount = {
+    node: biasWrap,
+    parent: biasWrap.parentNode,
+    next: biasWrap.nextSibling,
+  };
+  // Remove from DOM so it cannot sit under IU Smart Flow visually.
+  biasWrap.remove();
+}
+
+function restoreOptBiasGrid() {
+  if (!optBiasMount?.node || optBiasMount.node.isConnected) return;
+  const { node, parent, next } = optBiasMount;
+  if (!parent) return;
+  parent.insertBefore(node, next);
+  optBiasMount = null;
+}
+
 function setOptBiasUiVisible(showBias) {
   const pineWrap = document.querySelector("#optPineGridWrap");
-  const biasWrap = document.querySelector("#optBiasGridWrap");
   const refWrap = document.querySelector("#optRefWrap");
-  // Pine mode: show only Pine grid. Bias axes + Manuel referans must stay gone.
-  setOptPanelHidden(pineWrap, !!showBias);
-  setOptPanelHidden(biasWrap, !showBias);
-  setOptPanelHidden(refWrap, !showBias);
+  // Pine/ALMA: detach Bias grid entirely. CSS-only hide kept failing in production.
+  if (showBias) {
+    restoreOptBiasGrid();
+    const biasWrap = document.querySelector("#optBiasGridWrap");
+    setOptPanelHidden(pineWrap, true);
+    setOptPanelHidden(biasWrap, false);
+    setOptPanelHidden(refWrap, false);
+  } else {
+    detachOptBiasGrid();
+    setOptPanelHidden(pineWrap, false);
+    setOptPanelHidden(refWrap, true);
+  }
 }
 
 async function loadOptPineParamsForStrategy() {
@@ -1679,6 +1708,8 @@ function applyOptConfig(cfg) {
   set("#optMinPf", cfg.min_profit_factor);
   set("#optMinProfit", cfg.min_profit);
   set("#optMinTrades", cfg.min_trades);
+  // Bias inputs may be detached while ALMA UI is active — restore before writing.
+  restoreOptBiasGrid();
   applyOptRange("optHaLen", cfg.ha_len, [48, 16, 80]);
   applyOptRange("optHaLen2", cfg.ha_len2, [72, 24, 96]);
   applyOptRange("optOscLen", cfg.osc_len, [7, 4, 11]);
