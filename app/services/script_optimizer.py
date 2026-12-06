@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import time
 from typing import Any, Callable
 
 from app.database import SessionLocal, PineScript
@@ -16,10 +17,13 @@ from app.services.bias_optimizer import (
     StopCheck,
     _assemble_found,
     _bar_step_minutes,
+    _progress_step,
     _public_params,
     _sanitize_metrics,
+    _search_progress_label,
     _values_from_spec,
     build_strategy_chart,
+    format_eta,
     load_backtest_frame,
     prepare_backtest_ohlcv,
 )
@@ -403,6 +407,35 @@ def run_alma_iu_optimize(
         work_combos.append((combo, False))
     total = max(1, len(work_combos))
 
+    grid_raw = body.get("pine_param_grid") if isinstance(body.get("pine_param_grid"), dict) else {}
+    scanned_axes = [
+        str(name)
+        for name, spec in grid_raw.items()
+        if isinstance(spec, dict) and spec.get("enabled")
+    ]
+    if scanned_axes:
+        axis_bit = f"{len(scanned_axes)} eksen: {', '.join(scanned_axes[:6])}"
+        if len(scanned_axes) > 6:
+            axis_bit += "…"
+        mode_bit = f"ALMA_IU Pine ızgarası ({axis_bit})"
+    elif use_pine_grid:
+        mode_bit = "ALMA_IU Pine ızgarası (tek set / varsayılanlar)"
+    else:
+        mode_bit = "ALMA_IU tarama"
+    meta["scan_axes"] = scanned_axes
+    meta["scan_detail"] = mode_bit
+
+    if on_progress:
+        on_progress(
+            "searching",
+            0,
+            total,
+            f"{mode_bit} · {_search_progress_label(0, total, space, pct=0)}",
+        )
+
+    started_mono = time.monotonic()
+    step = _progress_step(total)
+
     for i, (combo, is_ref) in enumerate(work_combos):
         if stopped():
             raise OptimizeCancelled("Tarama durduruldu")
@@ -445,9 +478,21 @@ def run_alma_iu_optimize(
             if not first_error:
                 first_error = str(exc)
             logger.warning("ALMA_IU combo failed: %s", exc)
-        if on_progress and (i % 5 == 0 or i + 1 == total):
-            on_progress("searching", i + 1, total, f"ALMA_IU {i + 1}/{total}")
-        if on_partial and (i % 10 == 0 or i + 1 == total):
+        done = i + 1
+        tick = done == total or done <= 3 or done % step == 0
+        if on_progress and tick:
+            elapsed = time.monotonic() - started_mono
+            pct = 100.0 * done / total if total else 0.0
+            eta = ""
+            if done < total and done >= 2 and elapsed >= 1.0:
+                eta = format_eta(elapsed * (total - done) / done)
+            on_progress(
+                "searching",
+                done,
+                total,
+                f"{mode_bit} · {_search_progress_label(done, total, space, pct=pct, eta=eta)}",
+            )
+        if on_partial and (tick or done == total):
             found = _assemble_found(
                 tested=tested,
                 passed=passed,

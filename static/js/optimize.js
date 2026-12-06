@@ -177,7 +177,48 @@ function optSelectValueCount(id) {
   return Math.max(1, new Set(parts).size);
 }
 
+function estimateOptPineGridSize(grid) {
+  const src = grid || {};
+  let n = 1;
+  Object.values(src).forEach((spec) => {
+    if (!spec || typeof spec !== "object") return;
+    if (!spec.enabled) return;
+    if (spec.type === "session") {
+      const startCount = Math.max(
+        1,
+        optSpanCount(spec.start_from ?? 0, spec.start_step ?? 15, spec.start_to ?? spec.start_from ?? 0, true),
+      );
+      const endCount = Math.max(
+        1,
+        optSpanCount(spec.end_from ?? 0, spec.end_step ?? 15, spec.end_to ?? spec.end_from ?? 0, true),
+      );
+      // same-minute windows skipped server-side; approximate product
+      n *= Math.max(1, startCount * endCount);
+      return;
+    }
+    if (spec.type === "bool") {
+      n *= spec.mode === "both" ? 2 : 1;
+      return;
+    }
+    if (spec.type === "string" || spec.type === "enum" || Array.isArray(spec.values)) {
+      const vals = Array.isArray(spec.values) ? spec.values : [];
+      n *= Math.max(1, vals.length || 1);
+      return;
+    }
+    if (spec.type === "int" || spec.type === "float") {
+      n *= Math.max(
+        1,
+        optSpanCount(spec.start, spec.step, spec.stop, spec.type === "int"),
+      );
+    }
+  });
+  return Math.max(1, n);
+}
+
 function estimateOptGridSize() {
+  if (isOptPineMode()) {
+    return estimateOptPineGridSize(collectOptPineParamGrid());
+  }
   const flags = collectOptFlags();
   const axis = (on, base, fallback, integer) => {
     if (!on) return 1;
@@ -210,6 +251,15 @@ function fmtOptInt(n) {
 
 function formatOptSearchPlan(plan) {
   if (!plan) return "";
+  if (plan.mode === "alma_iu") {
+    const space = fmtOptInt(plan.space || 0);
+    const axes = plan.axes || [];
+    const axisBit = axes.length
+      ? `${axes.length} eksen (${axes.slice(0, 8).join(", ")}${axes.length > 8 ? "…" : ""})`
+      : "açık eksen yok (tek set)";
+    const capped = (plan.space || 0) > OPT_MAX_COMBOS;
+    return `ALMA_IU Pine ızgarası · ${axisBit} · ~${space} set${capped ? ` (maks. ${fmtOptInt(OPT_MAX_COMBOS)} ile sınırlanır)` : ""} · 1 tur. Kalan süre progress çubuğunda güncellenir.`;
+  }
   const space = fmtOptInt(plan.space);
   const cap = fmtOptInt(plan.cap);
   const scanAll = !!document.querySelector("#optScanAll")?.checked;
@@ -259,12 +309,17 @@ async function loadOptSearchPlan() {
   if (!body.symbol) body.symbol = "PLAN";
   const seq = (optPlanSeq += 1);
   if (body.strategy === "alma_iu" || body.pine_script_id) {
-    optSearchPlan = { mode: "alma_iu", tours: 1 };
     const grid = body.pine_param_grid || {};
     const scanned = Object.entries(grid).filter(([, s]) => s && s.enabled).map(([k]) => k);
-    hint.textContent = scanned.length
-      ? `ALMA_IU Pine ızgarası: ${scanned.length} eksen taranıyor (${scanned.slice(0, 8).join(", ")}${scanned.length > 8 ? "…" : ""}). Diğer girdiler sabit.`
-      : "ALMA_IU: tarama kutusu açık girdi yok — script varsayılanlarıyla tek set çalışır. Kutuları açarak aralık tarayın.";
+    const space = estimateOptPineGridSize(grid);
+    optSearchPlan = {
+      mode: "alma_iu",
+      tours: 1,
+      space,
+      cap: OPT_MAX_COMBOS,
+      axes: scanned,
+    };
+    hint.textContent = formatOptSearchPlan(optSearchPlan);
     return;
   }
   try {
@@ -1688,9 +1743,11 @@ async function pollOptJob(jobId) {
       optStatus(job.message || "Veri indiriliyor…");
     } else {
       const passed = job.result?.passed ?? 0;
-      optStatus(passed ? `Tarama devam ediyor… ${passed} eşik geçti.` : "Tarama devam ediyor…");
+      const detail = job.result?.scan_detail || formatOptSearchPlan(optSearchPlan);
+      const passBit = passed ? ` · ${passed} eşik geçti` : "";
+      optStatus(detail ? `Tarama devam ediyor… ${detail}${passBit}` : `Tarama devam ediyor…${passBit}`);
     }
-    if (job.result?.results?.length) {
+    if (job.result?.results?.length || job.result?.scan_detail) {
       renderOptResults(job.result, true);
     }
     optPollTimer = setTimeout(() => {
@@ -1751,6 +1808,10 @@ async function startOptRun(e) {
   optStatus(planText || "Tarama başlatılıyor…");
   if (optSearchPlan?.mode === "refine") {
     setOptProgress(2, `Tur 1/${optSearchPlan.tours} keşif HA×smooth tam + Sobol diğer`);
+  } else if (optSearchPlan?.mode === "alma_iu") {
+    const axes = optSearchPlan.axes || [];
+    const axisBit = axes.length ? `${axes.length} eksen` : "tek set";
+    setOptProgress(2, `ALMA_IU Pine ızgarası (${axisBit}) · başlatılıyor…`);
   } else {
     setOptProgress(2, "Başlatılıyor…");
   }
