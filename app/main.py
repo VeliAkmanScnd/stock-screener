@@ -35,6 +35,12 @@ async def lifespan(_app: FastAPI):
         ensure_strong_fresh_script()
     except Exception as exc:
         print(f"Strong Fresh script kaydedilemedi: {exc}", flush=True)
+    try:
+        from app.services.pine_alma_iu import ensure_alma_iu_script
+
+        ensure_alma_iu_script()
+    except Exception as exc:
+        print(f"ALMA_IU script kaydedilemedi: {exc}", flush=True)
     start_scheduler()
     try:
         from app.services.calc_screener import start_calc_screener

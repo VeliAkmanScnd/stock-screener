@@ -2375,8 +2375,10 @@ def start_optimize_job(body: dict[str, Any], *, user_id: int = 0) -> str:
             def on_frame(frame: Any) -> None:
                 _update(frame=frame)
 
+            from app.services.script_optimizer import run_selected_optimize
+
             result = json_safe(
-                run_bias_optimize(
+                run_selected_optimize(
                     body,
                     on_progress=report,
                     should_stop=should_stop,

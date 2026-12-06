@@ -252,6 +252,8 @@ def _engine_direction_hit(signals: dict[str, Any], pine_source: str | None) -> b
     """True when a dedicated engine left an explicit AL/SAT (or known) hit flag."""
     if signals.get("bag_buy") or signals.get("bag_sell"):
         return True
+    if signals.get("alma_iu_buy") or signals.get("alma_iu_sell"):
+        return True
     if signals.get("market_bias_buy") or signals.get("market_bias_sell"):
         return True
     if signals.get("bias_ts_buy") or signals.get("bias_ts_sell"):
@@ -265,6 +267,7 @@ def _engine_direction_hit(signals: dict[str, Any], pine_source: str | None) -> b
     if signals.get("first_green_bar"):
         return True
     if pine_source in (
+        "alma_iu",
         "bias_alma_guven",
         "market_bias",
         "bias_ts",
@@ -327,6 +330,18 @@ def scan_dataframe(
                 snap = merged_triple_snapshot(df, pine_code, overrides)
                 signals.update(snap)
                 pine_ok = bool(snap["merged_triple_buy"])
+            elif pine_source == "alma_iu" and pine_code:
+                from app.services.pine_alma_iu import alma_iu_params_from_script, alma_iu_snapshot
+
+                snap = alma_iu_snapshot(df, **alma_iu_params_from_script(pine_code, overrides))
+                shift = int(snap.pop("alma_iu_bar_shift", 0) or 0)
+                signals.update(snap)
+                pine_ok = bool(snap.get("pine_al"))
+                if pine_ok and shift >= 1 and len(df) > shift:
+                    bar_shift = shift
+                    signals.update(
+                        signal_bar_fields(df.iloc[:-shift], req.timeframe, universe=market)
+                    )
             elif pine_source == "bias_alma_guven" and pine_code:
                 from app.services.pine_bias_alma_guven import (
                     bag_params_from_script,

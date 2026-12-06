@@ -1,0 +1,339 @@
+//@version=6
+strategy("ALMA_IU 3.21 XAU", overlay = true, pyramiding = 0, process_orders_on_close = true, initial_capital = 10000, default_qty_type = strategy.fixed, default_qty_value = 10, commission_type = strategy.commission.cash_per_order, commission_value = 0, margin_long = 0.1, margin_short = 0.1, currency = currency.USD)
+
+// ALMA_IU 3.21 XAU — 0.1 lot = 10 oz. SL/TP fill: Touch, Bar close, or Beyond N points.
+// Flatten now: one bar close, then turn off. Buy/sell = IU pulse + QB. Entries on bar close.
+// Reverse on opposite signal (default off): close and flip on a valid opposite IU+ALMA signal.
+// One buy/sell webhook only — EA already closes the other side. SL/TP fill does not reverse.
+// Raise stop at R/R (default off): at trigger R/R vs original entry risk, lock SL at lock R/R (0=BE).
+// Trail stop after raise (default off): each extra trail-step of R/R past trigger adds the same step to lock.
+// TV strategy.exit stop updates; no extra buy/sell webhook. MT5 bridge cannot modify an open SL.
+// Gold pip = 0.01. 1 Beyond point = 1 pip ($0.01). Auto SL buffer = 10 pips. Bar close sends sl/tp 0 to MT5.
+
+lots = input.float(0.1, "Lots (MT5)", minval = 0.01, step = 0.01, group = "Trade")
+oz_per_lot_in = input.float(0.0, "Oz per 1 lot (0=100)", minval = 0.0, group = "Trade")
+rr = input.float(1.0, "Risk Reward", minval = 0.1, step = 0.1, group = "Trade")
+max_away_pips = input.float(0.0, "Max away pips (0=off)", minval = 0.0, step = 0.5, group = "Trade")
+swing_left = input.int(2, "Swing Left", minval = 1, group = "Trade")
+swing_right = input.int(2, "Swing Right", minval = 1, group = "Trade")
+swing_lookback = input.int(20, "Swing lookback bars", minval = 5, maxval = 300, group = "Trade")
+sl_buf_pips_in = input.float(0.0, "SL buffer pips (0=auto 10)", minval = 0.0, step = 0.1, group = "Trade")
+max_stop_pips = input.float(0.0, "Max stop pips (0=off)", minval = 0.0, step = 1.0, group = "Trade")
+sl_mode = input.string("Touch", "SL fill", options = ["Touch", "Bar close", "Beyond"], group = "Exits")
+tp_mode = input.string("Touch", "TP fill", options = ["Touch", "Bar close", "Beyond"], group = "Exits")
+beyond_pts = input.float(0.0, "Beyond points (0=level)", minval = 0.0, step = 1.0, group = "Exits")
+raise_stop = input.bool(false, "Raise stop at R/R", group = "Exits")
+rr_trigger = input.float(1.0, "Stop raise trigger R/R", minval = 0.1, step = 0.1, group = "Exits")
+rr_lock = input.float(0.5, "Stop lock R/R (0=BE)", minval = 0.0, step = 0.1, group = "Exits")
+trail_after = input.bool(false, "Trail stop after raise", group = "Exits")
+rr_trail = input.float(0.2, "Trail step R/R", minval = 0.1, step = 0.1, group = "Exits")
+flatten = input.bool(false, "Flatten now", group = "Trade")
+reverse_opp = input.bool(false, "Reverse on opposite signal", group = "Entries")
+ic_symbol = input.string("XAUUSD", "IC Markets symbol", group = "Webhook")
+wh_symbol = str.length(ic_symbol) > 0 ? ic_symbol : "XAUUSD"
+whEntry(cmd, slp, tpp) =>
+    cmd + "," + wh_symbol + "," + str.tostring(lots) + "," + str.tostring(slp, format.mintick) + "," + str.tostring(tpp, format.mintick) + "," + wh_symbol + str.tostring(time)
+whClose(cmd) =>
+    cmd + "," + wh_symbol + ",0,0,0," + wh_symbol + str.tostring(time)
+
+pip = 0.01
+units = oz_per_lot_in > 0 ? oz_per_lot_in : 100.0
+qty = lots * units
+sl_buffer = (sl_buf_pips_in > 0 ? sl_buf_pips_in : 10.0) * pip
+max_away = max_away_pips * pip
+max_stop = max_stop_pips * pip
+beyond = beyond_pts * pip
+
+show_iu_cloud = input.bool(true, "IU cloud fill", group = "Visual")
+ColMode = input.string("Strategy", "Color Mode", group = "Visual", options = ["Strategy", "Solar", "Warm", "Cool", "Classic", "Magic"])
+[color_up, color_dn, _] = switch ColMode
+    "Strategy" => [color.rgb(23, 191, 238), color.maroon, color.gray]
+    "Solar"    => [color.rgb(43, 56, 247), #ee6728, color.gray]
+    "Warm"     => [#ffbb00, #770737, color.gray]
+    "Cool"     => [#0aede9, color.rgb(12, 16, 218), color.gray]
+    "Classic"  => [#04f7e7, color.maroon, color.gray]
+    "Magic"    => [color.rgb(114, 44, 246), color.rgb(214, 245, 42), color.gray]
+
+alma_len = input.int(24, "Alma Length", group = "ALMA")
+alma_offset = input.float(0.7, "Alma Offset", group = "ALMA")
+alma_sigma = input.float(4, "Alma Sigma", group = "ALMA")
+ALMA = ta.alma(close, alma_len, alma_offset, alma_sigma)
+
+per_len = input.int(21, "Percentile Length", group = "Percentile Rank")
+p75 = ta.percentile_nearest_rank(ALMA, per_len, 75)
+p25 = ta.percentile_nearest_rank(ALMA, per_len, 25)
+
+med_len = input.int(21, "Median Period", group = "Absolute Deviation Filter")
+med_mult = input.float(1.8, "Median Multiplier", step = 0.1, group = "Absolute Deviation Filter")
+median = ta.median(close, med_len)
+median_abs = math.abs(close - median)
+filter = ta.median(median_abs, med_len)
+Long_C = close > (p75 + filter * med_mult)
+Short_C = close < (p25 - filter)
+
+var QB = 0
+if Long_C and not Short_C
+    QB := 1
+if Short_C
+    QB := -1
+
+session_tz = input.string("Europe/Istanbul", "Timezone", group = "Time Filter")
+use_s1 = input.bool(true, "Session 1", group = "Time Filter")
+s1 = input.session("0000-0800", "Session 1 hours (Istanbul)", group = "Time Filter")
+use_s2 = input.bool(true, "Session 2", group = "Time Filter")
+s2 = input.session("0800-1700", "Session 2 hours (Istanbul)", group = "Time Filter")
+use_s3 = input.bool(false, "Session 3", group = "Time Filter")
+s3 = input.session("1700-2359", "Session 3 hours (Istanbul)", group = "Time Filter")
+in_s1 = use_s1 and not na(time(timeframe.period, s1, session_tz))
+in_s2 = use_s2 and not na(time(timeframe.period, s2, session_tz))
+in_s3 = use_s3 and not na(time(timeframe.period, s3, session_tz))
+session_ok = in_s1 or in_s2 or in_s3
+
+imb_len = input.int(10, "Imbalance length", group = "IU Smart Flow")
+trend_length = input.int(50, "Trend length", group = "IU Smart Flow")
+rsi_length = input.int(14, "RSI Length", group = "IU Smart Flow")
+atr_len = input.int(14, "ATR Length", group = "IU Smart Flow")
+
+bullish_imbalance = ta.highest(close, imb_len) - close[imb_len]
+bearish_imbalance = close[imb_len] - ta.lowest(close, imb_len)
+atr = ta.atr(atr_len)
+order_flow_score = bullish_imbalance - bearish_imbalance
+bull_trend = ta.sma(close, trend_length) + atr
+bear_trend = ta.sma(close, trend_length) - atr
+trend_up = close > bull_trend
+trend_down = close < bear_trend
+rsi = ta.rsi(close, rsi_length)
+
+long_entry = false
+short_entry = false
+var in_long = false
+var in_short = false
+
+if order_flow_score > 0 and trend_up and rsi > 50 and in_long == false
+    long_entry := true
+    in_long := true
+    in_short := false
+
+if order_flow_score < 0 and trend_down and rsi < 50 and in_short == false
+    short_entry := true
+    in_short := true
+    in_long := false
+
+var bool pendingBuy = false
+var bool pendingSell = false
+
+buySig = (long_entry and QB == 1) or (pendingBuy and QB == 1 and in_long)
+sellSig = (short_entry and QB == -1) or (pendingSell and QB == -1 and in_short)
+
+if max_away > 0
+    if buySig and math.abs(close - p25) > max_away
+        buySig := false
+    if sellSig and math.abs(close - p75) > max_away
+        sellSig := false
+
+pendingBuy := long_entry and QB != 1
+pendingSell := short_entry and QB != -1
+
+swingHigh() =>
+    float px = na
+    for i = swing_right + 1 to swing_lookback
+        bool ok = true
+        for l = 1 to swing_left
+            if high[i + l] >= high[i]
+                ok := false
+        for r = 1 to swing_right
+            if high[i - r] >= high[i]
+                ok := false
+        if ok and (na(px) or high[i] > px)
+            px := high[i]
+    px
+
+swingLow() =>
+    float px = na
+    for i = swing_right + 1 to swing_lookback
+        bool ok = true
+        for l = 1 to swing_left
+            if low[i + l] <= low[i]
+                ok := false
+        for r = 1 to swing_right
+            if low[i - r] <= low[i]
+                ok := false
+        if ok and (na(px) or low[i] < px)
+            px := low[i]
+    px
+
+pad = math.max(nz(atr, 0), 10 * syminfo.mintick)
+flat = strategy.position_size == 0
+longNow = strategy.position_size > 0
+shortNow = strategy.position_size < 0
+revToLong = reverse_opp and shortNow and buySig
+revToShort = reverse_opp and longNow and sellSig
+enterLong = not flatten and session_ok and buySig and (flat or revToLong)
+enterShort = not flatten and session_ok and sellSig and (flat or revToShort)
+
+var float lockedSL = na
+var float lockedTP = na
+var float fillSL = na
+var float fillTP = na
+var float origRisk = na
+var float lockedEntry = na
+var bool stopRaised = false
+
+if flat
+    lockedSL := na
+    lockedTP := na
+    fillSL := na
+    fillTP := na
+    origRisk := na
+    lockedEntry := na
+    stopRaised := false
+
+if flatten and not flat
+    if strategy.position_size > 0
+        longFlatMsg = whClose("closelong")
+        strategy.close("Long", comment = "Flatten", alert_message = longFlatMsg)
+        alert(longFlatMsg, alert.freq_once_per_bar_close)
+    if strategy.position_size < 0
+        shortFlatMsg = whClose("closeshort")
+        strategy.close("Short", comment = "Flatten", alert_message = shortFlatMsg)
+        alert(shortFlatMsg, alert.freq_once_per_bar_close)
+    lockedSL := na
+    lockedTP := na
+    fillSL := na
+    fillTP := na
+    origRisk := na
+    lockedEntry := na
+    stopRaised := false
+
+if enterLong
+    if revToLong
+        strategy.cancel("XS")
+        strategy.cancel("XL")
+    swing = swingLow()
+    sl = na(swing) ? close - pad : swing - sl_buffer
+    dist = close - sl
+    if dist <= 0
+        sl := close - pad
+        dist := pad
+    if max_stop > 0
+        sl := math.max(sl, close - max_stop)
+        dist := close - sl
+    lockedSL := sl
+    lockedTP := close + rr * dist
+    origRisk := dist
+    lockedEntry := close
+    stopRaised := false
+    fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? sl - beyond : sl
+    fillTP := tp_mode == "Bar close" ? na : tp_mode == "Beyond" ? lockedTP + beyond : lockedTP
+    longMsg = whEntry("buy", nz(fillSL), nz(fillTP))
+    strategy.entry("Long", strategy.long, qty = qty, alert_message = longMsg)
+    alert(longMsg, alert.freq_once_per_bar_close)
+else if enterShort
+    if revToShort
+        strategy.cancel("XL")
+        strategy.cancel("XS")
+    swing = swingHigh()
+    sl = na(swing) ? close + pad : swing + sl_buffer
+    dist = sl - close
+    if dist <= 0
+        sl := close + pad
+        dist := pad
+    if max_stop > 0
+        sl := math.min(sl, close + max_stop)
+        dist := sl - close
+    lockedSL := sl
+    lockedTP := close - rr * dist
+    origRisk := dist
+    lockedEntry := close
+    stopRaised := false
+    fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? sl + beyond : sl
+    fillTP := tp_mode == "Bar close" ? na : tp_mode == "Beyond" ? lockedTP - beyond : lockedTP
+    shortMsg = whEntry("sell", nz(fillSL), nz(fillTP))
+    strategy.entry("Short", strategy.short, qty = qty, alert_message = shortMsg)
+    alert(shortMsg, alert.freq_once_per_bar_close)
+
+if raise_stop and not flatten and not enterLong and not enterShort and not na(origRisk) and origRisk > 0 and not na(lockedEntry)
+    if strategy.position_size > 0
+        probe = sl_mode == "Bar close" ? close : high
+        progressRR = (probe - lockedEntry) / origRisk
+        if not stopRaised and progressRR >= rr_trigger
+            lockPx = lockedEntry + rr_lock * origRisk
+            if lockPx < close and lockPx > lockedSL
+                lockedSL := lockPx
+                fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? lockPx - beyond : lockPx
+                stopRaised := true
+            // skip: lock R/R would put SL on the wrong side of price, or would not raise
+        if trail_after and stopRaised and rr_trail > 0
+            extra = math.floor((progressRR - rr_trigger) / rr_trail + 1e-8)
+            if extra > 0
+                trailPx = lockedEntry + (rr_lock + extra * rr_trail) * origRisk
+                if trailPx < close and trailPx > lockedSL
+                    lockedSL := trailPx
+                    fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? trailPx - beyond : trailPx
+                // skip: trail SL would be invalid (at/through price) or would lower the stop
+    else if strategy.position_size < 0
+        probe = sl_mode == "Bar close" ? close : low
+        progressRR = (lockedEntry - probe) / origRisk
+        if not stopRaised and progressRR >= rr_trigger
+            lockPx = lockedEntry - rr_lock * origRisk
+            if lockPx > close and lockPx < lockedSL
+                lockedSL := lockPx
+                fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? lockPx + beyond : lockPx
+                stopRaised := true
+            // skip: lock R/R would put SL on the wrong side of price, or would not raise
+        if trail_after and stopRaised and rr_trail > 0
+            extra = math.floor((progressRR - rr_trigger) / rr_trail + 1e-8)
+            if extra > 0
+                trailPx = lockedEntry - (rr_lock + extra * rr_trail) * origRisk
+                if trailPx > close and trailPx < lockedSL
+                    lockedSL := trailPx
+                    fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? trailPx + beyond : trailPx
+                // skip: trail SL would be invalid (at/through price) or would lower the stop
+
+if not flatten and not enterLong and not enterShort and not na(lockedSL) and strategy.position_size > 0
+    longClose = whClose("closelong")
+    if sl_mode == "Bar close" and close <= lockedSL
+        strategy.close("Long", comment = "SL close", alert_message = longClose)
+        alert(longClose, alert.freq_once_per_bar_close)
+    else if tp_mode == "Bar close" and close >= lockedTP
+        strategy.close("Long", comment = "TP close", alert_message = longClose)
+        alert(longClose, alert.freq_once_per_bar_close)
+    if sl_mode != "Bar close" and tp_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", stop = fillSL, limit = fillTP, alert_message = longClose)
+    else if sl_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", stop = fillSL, alert_message = longClose)
+    else if tp_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", limit = fillTP, alert_message = longClose)
+
+if not flatten and not enterLong and not enterShort and not na(lockedSL) and strategy.position_size < 0
+    shortClose = whClose("closeshort")
+    if sl_mode == "Bar close" and close >= lockedSL
+        strategy.close("Short", comment = "SL close", alert_message = shortClose)
+        alert(shortClose, alert.freq_once_per_bar_close)
+    else if tp_mode == "Bar close" and close <= lockedTP
+        strategy.close("Short", comment = "TP close", alert_message = shortClose)
+        alert(shortClose, alert.freq_once_per_bar_close)
+    if sl_mode != "Bar close" and tp_mode != "Bar close"
+        strategy.exit("XS", from_entry = "Short", stop = fillSL, limit = fillTP, alert_message = shortClose)
+    else if sl_mode != "Bar close"
+        strategy.exit("XS", from_entry = "Short", stop = fillSL, alert_message = shortClose)
+    else if tp_mode != "Bar close"
+        strategy.exit("XS", from_entry = "Short", limit = fillTP, alert_message = shortClose)
+
+plot(lockedSL, "SL", color.new(color.red, 0), style = plot.style_linebr, linewidth = 1)
+plot(lockedTP, "TP", color.new(color.green, 0), style = plot.style_linebr, linewidth = 1)
+plot(fillSL, "SL fill", color.new(color.red, 60), style = plot.style_linebr, linewidth = 1)
+plot(fillTP, "TP fill", color.new(color.green, 60), style = plot.style_linebr, linewidth = 1)
+
+bar_color = QB == 1 ? color_up : color_dn
+pl75 = plot(p75, color = bar_color, linewidth = 2)
+pl25 = plot(p25, color = bar_color, linewidth = 2)
+fill(pl75, pl25, color = color.new(bar_color, 75))
+barcolor(bar_color)
+
+bull_trend_plot = plot(show_iu_cloud ? bull_trend : na, "Bull Trend", color = color.gray, linewidth = 2)
+bear_trend_plot = plot(show_iu_cloud ? bear_trend : na, "Bear Trend", color = color.gray, linewidth = 2)
+fill(bull_trend_plot, bear_trend_plot, color = show_iu_cloud ? color.new(color.gray, 90) : na)
+
+plotshape(buySig and session_ok, color = color.green, text = "Long", location = location.belowbar, style = shape.labelup, textcolor = color.white)
+plotshape(sellSig and session_ok, color = color.red, text = "Short", location = location.abovebar, style = shape.labeldown, textcolor = color.white)

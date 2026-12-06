@@ -283,6 +283,24 @@ def _finalize_condition(code: str, expr: str, var_name: str | None = None) -> Pi
     return PineALSignal(expr, "plotshape" if not var_name else "variable", var_name)
 
 
+def _extract_alma_iu(code: str) -> PineALSignal | None:
+    from app.services.pine_alma_iu import (
+        ALMA_IU_MARKER,
+        alma_iu_display_label,
+        is_alma_iu_script,
+    )
+
+    if not is_alma_iu_script(code):
+        return None
+    return PineALSignal(
+        condition=ALMA_IU_MARKER,
+        source="alma_iu",
+        variable_name="buySig|sellSig",
+        first_bar_only=False,
+        display_condition=alma_iu_display_label(code),
+    )
+
+
 def _extract_bias_alma_guven(code: str) -> PineALSignal | None:
     from app.services.pine_bias_alma_guven import (
         BIAS_ALMA_GUVEN_MARKER,
@@ -396,6 +414,10 @@ def extract_al_condition(pine_code: str) -> PineALSignal | None:
     5. strategy.entry long with id AL
     """
     code = _strip_comments(pine_code)
+
+    alma_iu = _extract_alma_iu(pine_code)
+    if alma_iu:
+        return alma_iu
 
     bag = _extract_bias_alma_guven(pine_code)
     if bag:

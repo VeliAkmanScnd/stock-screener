@@ -1046,8 +1046,8 @@
       <section class="card">
         <div class="track-list-head">
           <div>
-            <h2>Market Bias tester</h2>
-            <p class="hint">TradingView oturumu ile VIOP pay veya ICMARKETS forex (EURUSD, GBPUSD, XAUUSD…) geçmişini indirir, Bias parametre ızgarasını tarar ve verdiğiniz eşikleri geçen setleri sıralar. Büyük aralıklarda önce başlangıç / klasik (100-100-7) / eksen taraması denenir; ızgara milyarlarca olursa rastgele örnek tek başına yetmez — istenmeyen eksenleri kapatın.</p>
+            <h2>Strateji tester</h2>
+            <p class="hint">TradingView oturumu ile VIOP pay veya ICMARKETS forex geçmişini indirir. Strateji olarak yerleşik Market Bias veya yüklediğiniz Pine scriptlerden backtest destekleyenleri (ör. ALMA_IU) seçebilirsiniz. Bias’ta HA ızgarası; ALMA_IU’da Alma / medyan / RR / swing / reverse eksenleri taranır.</p>
           </div>
           <div class="track-list-actions">
             <button type="button" class="btn secondary btn-sm" id="btnOptPresetSave">Ayarları kaydet</button>
@@ -1075,6 +1075,12 @@
             </label>
           </div>
           <div class="alarm-form-grid">
+            <label class="field">
+              <span>Strateji</span>
+              <select id="optStrategy">
+                <option value="bias" selected>Market Bias (built-in)</option>
+              </select>
+            </label>
             <label class="field">
               <span>Piyasa</span>
               <select id="optMarket">
@@ -1206,7 +1212,7 @@
           <p class="hint">Kutu açıkken aralık taranır. Kapalıysa yalnızca değer (başlangıç) kullanılır.</p>
           <div class="opt-range-grid">
             <div class="field" data-opt-axis="ha_len">
-              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLenOn" checked /><span>HA periyot</span></label>
+              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLenOn" checked /><span id="optHaLenLabel">HA periyot</span></label>
               <div class="opt-range-row" role="group" aria-label="HA periyot aralığı">
                 <label><span>Başlangıç</span><input type="number" id="optHaLenFrom" value="48" min="2" step="1" inputmode="numeric" /></label>
                 <label><span>Adım</span><input type="number" id="optHaLenStep" value="16" min="1" step="1" inputmode="numeric" /></label>
@@ -1214,7 +1220,7 @@
               </div>
             </div>
             <div class="field" data-opt-axis="ha_len2">
-              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLen2On" checked /><span>HA smoothing</span></label>
+              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLen2On" checked /><span id="optHaLen2Label">HA smoothing</span></label>
               <div class="opt-range-row" role="group" aria-label="HA smoothing aralığı">
                 <label><span>Başlangıç</span><input type="number" id="optHaLen2From" value="72" min="2" step="1" inputmode="numeric" /></label>
                 <label><span>Adım</span><input type="number" id="optHaLen2Step" value="24" min="1" step="1" inputmode="numeric" /></label>
@@ -1222,7 +1228,7 @@
               </div>
             </div>
             <div class="field" data-opt-axis="osc_len">
-              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optOscLenOn" checked /><span>Oscillator</span></label>
+              <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optOscLenOn" checked /><span id="optOscLenLabel">Oscillator</span></label>
               <div class="opt-range-row" role="group" aria-label="Oscillator aralığı">
                 <label><span>Başlangıç</span><input type="number" id="optOscLenFrom" value="7" min="1" step="1" inputmode="numeric" /></label>
                 <label><span>Adım</span><input type="number" id="optOscLenStep" value="4" min="1" step="1" inputmode="numeric" /></label>

@@ -25,6 +25,9 @@ class OptimizeBody(BaseModel):
     period: str = "60d"
     mode: str = "quick"
     side: str = "both"
+    strategy: str = "bias"
+    pine_script_id: int | None = None
+    pine_input_overrides: dict[str, Any] | None = None
     min_win_rate: float = 40
     max_drawdown: float = 20
     min_profit_factor: float = 1.2
@@ -44,6 +47,7 @@ class OptimizeBody(BaseModel):
     reverse_exit: Any = None
     require_bar: Any = None
     max_same: Any = None
+    med_mult: Any = None
     optimize: dict[str, bool] | None = None
     reference: dict[str, Any] | None = None
 
@@ -53,6 +57,8 @@ class ChartBody(BaseModel):
     timeframe: str = "15m"
     period: str = "60d"
     job_id: str | None = None
+    strategy: str = "bias"
+    pine_script_id: int | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     start_equity: float = Field(default=10000, ge=100, le=10_000_000)
 
@@ -111,6 +117,14 @@ def optimize_contracts(_user: User = Depends(get_current_user_light)):
     }
 
 
+@router.get("/strategies")
+def optimize_strategies(_user: User = Depends(get_current_user_light)):
+    from app.services.script_optimizer import list_tester_strategies
+
+    rows = list_tester_strategies()
+    return {"count": len(rows), "strategies": rows}
+
+
 class OptimizePlanBody(OptimizeBody):
     symbol: str = "PLAN"
 
@@ -152,10 +166,10 @@ def optimize_job(job_id: str, _user: User = Depends(get_current_user_light)):
 
 @router.post("/chart")
 def bias_chart(body: ChartBody, _user: User = Depends(get_current_user_light)):
-    from app.services.bias_optimizer import chart_bias_combo
+    from app.services.script_optimizer import chart_selected_combo
 
     try:
-        return chart_bias_combo(body.model_dump())
+        return chart_selected_combo(body.model_dump())
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except RuntimeError as exc:

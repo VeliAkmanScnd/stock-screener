@@ -11,6 +11,7 @@ let optReviewState = null;
 let optSearchPlan = null;
 let optPlanTimer = null;
 let optPlanSeq = 0;
+let optStrategies = [];
 
 const OPT_MAX_COMBOS = 50000;
 
@@ -246,6 +247,12 @@ async function loadOptSearchPlan() {
   const body = collectOptBody();
   if (!body.symbol) body.symbol = "PLAN";
   const seq = (optPlanSeq += 1);
+  if (body.strategy === "alma_iu" || body.pine_script_id) {
+    optSearchPlan = { mode: "alma_iu", tours: 1 };
+    hint.textContent =
+      "ALMA_IU ızgarası: Alma / Median / Percentile / RR / Swing / Reverse kombinasyonları taranır (Bias HA turları yok).";
+    return;
+  }
   try {
     const res = await apiFetch("/api/optimize/plan", {
       method: "POST",
@@ -731,6 +738,7 @@ async function openOptChart(raw, extra) {
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
   try {
+    const strat = selectedOptStrategy();
     const res = await apiFetch("/api/optimize/chart", {
       method: "POST",
       body: JSON.stringify({
@@ -738,6 +746,8 @@ async function openOptChart(raw, extra) {
         timeframe,
         period,
         job_id: jobId,
+        strategy: params.strategy || strat.al_source || "bias",
+        pine_script_id: optLastPayload?.pine_script_id || strat.pine_script_id || null,
         params,
       }),
     });
@@ -956,13 +966,100 @@ function applyOptRange(base, spec, fallback) {
   setOptRange(base, fallback[0], fallback[1], fallback[2]);
 }
 
+function selectedOptStrategy() {
+  const key = document.querySelector("#optStrategy")?.value || "bias";
+  const row = optStrategies.find((s) => String(s.key) === String(key));
+  return row || { key: "bias", pine_script_id: null, al_source: "market_bias", name: "Market Bias (built-in)" };
+}
+
+function isAlmaIuStrategy() {
+  const row = selectedOptStrategy();
+  return row.al_source === "alma_iu" || String(row.key || "").startsWith("pine:");
+}
+
+function syncOptStrategyUi() {
+  const alma = (() => {
+    const row = selectedOptStrategy();
+    return row.al_source === "alma_iu";
+  })();
+  const setLabel = (id, text) => {
+    const el = document.querySelector(id);
+    if (el) el.textContent = text;
+  };
+  setLabel("#optHaLenLabel", alma ? "Alma Length" : "HA periyot");
+  setLabel("#optHaLen2Label", alma ? "Median Period" : "HA smoothing");
+  setLabel("#optOscLenLabel", alma ? "Percentile Length" : "Oscillator");
+  const hideIds = ["[data-opt-axis='ha_htf']", "[data-opt-axis='exit_mode']", "[data-opt-axis='max_same']", "[data-opt-axis='require_bar']", "[data-opt-axis='tp_pct']", "[data-opt-axis='sl_pct']"];
+  hideIds.forEach((sel) => {
+    document.querySelectorAll(sel).forEach((el) => {
+      if (alma) el.hidden = true;
+      else if (!sel.includes("tp_pct") && !sel.includes("sl_pct")) el.hidden = false;
+    });
+  });
+  if (!alma) syncOptExitFields();
+  if (alma) {
+    // Sensible ALMA_IU defaults on first switch if still Bias-sized.
+    const haFrom = Number(document.querySelector("#optHaLenFrom")?.value || 0);
+    if (haFrom >= 40) {
+      setOptRange("optHaLen", 20, 4, 36);
+      setOptRange("optHaLen2", 15, 3, 30);
+      setOptRange("optOscLen", 15, 3, 30);
+      setOptRange("optRr", 1.0, 0.2, 2.0);
+      setOptRange("optSwing", 2, 1, 4);
+      const rev = document.querySelector("#optReverse");
+      if (rev) rev.value = "false,true";
+      applyOptFlags({
+        ha_len: true,
+        ha_len2: true,
+        osc_len: true,
+        ha_htf: false,
+        exit_mode: false,
+        rr_mult: true,
+        swing_bars: true,
+        tp_pct: false,
+        sl_pct: false,
+        max_same: false,
+        reverse_exit: true,
+        require_bar: false,
+      });
+    }
+  }
+  syncOptAxisUi();
+  syncOptGridHint();
+}
+
+async function loadOptStrategies() {
+  const sel = document.querySelector("#optStrategy");
+  if (!sel) return;
+  const current = sel.value || "bias";
+  try {
+    const res = await apiFetch("/api/optimize/strategies");
+    const data = await res.json().catch(() => ({}));
+    optStrategies = data.strategies || [];
+  } catch {
+    optStrategies = [{ key: "bias", pine_script_id: null, name: "Market Bias (built-in)", al_source: "market_bias" }];
+  }
+  if (!optStrategies.length) {
+    optStrategies = [{ key: "bias", pine_script_id: null, name: "Market Bias (built-in)", al_source: "market_bias" }];
+  }
+  sel.innerHTML = optStrategies
+    .map((s) => `<option value="${optEsc(s.key)}">${optEsc(s.name)}</option>`)
+    .join("");
+  if (optStrategies.some((s) => String(s.key) === String(current))) sel.value = current;
+  else sel.value = optStrategies[0]?.key || "bias";
+  syncOptStrategyUi();
+}
+
 function collectOptBody() {
+  const strat = selectedOptStrategy();
   return {
     symbol: optCsv("#optSymbol"),
     timeframe: document.querySelector("#optTimeframe")?.value || "15m",
     period: document.querySelector("#optPeriod")?.value || "60d",
     mode: document.querySelector("#optMode")?.value || "quick",
     side: document.querySelector("#optSide")?.value || "both",
+    strategy: strat.al_source === "alma_iu" ? "alma_iu" : "bias",
+    pine_script_id: strat.pine_script_id || null,
     max_combos: Math.max(20, Math.min(OPT_MAX_COMBOS, Math.round(optNum("#optMaxCombos", OPT_MAX_COMBOS)))),
     scan_all: !!document.querySelector("#optScanAll")?.checked,
     min_win_rate: optNum("#optMinWinRate", 45),
@@ -1069,6 +1166,12 @@ function applyOptConfig(cfg) {
   set("#optPeriod", cfg.period);
   set("#optMode", cfg.mode);
   set("#optSide", cfg.side);
+  if (cfg.pine_script_id) {
+    const key = `pine:${cfg.pine_script_id}`;
+    if (optStrategies.some((s) => String(s.key) === key)) set("#optStrategy", key);
+  } else if (cfg.strategy === "bias" || !cfg.strategy) {
+    set("#optStrategy", "bias");
+  }
   set("#optMaxCombos", cfg.max_combos);
   if (document.querySelector("#optScanAll") && cfg.scan_all !== undefined) {
     document.querySelector("#optScanAll").checked = !!cfg.scan_all;
@@ -1108,6 +1211,7 @@ function applyOptConfig(cfg) {
     set("#optRefReverse", ref.reverse_exit === false || ref.reverse_exit === "false" ? "false" : "true");
     set("#optRefRequireBar", ref.require_bar === true || ref.require_bar === "true" ? "true" : "false");
   }
+  syncOptStrategyUi();
   syncOptPeriodHint();
   syncOptGridHint();
 }
@@ -1867,6 +1971,7 @@ async function deleteOptHistory(id) {
 
 async function onOptTabShown() {
   await loadOptContracts();
+  await loadOptStrategies();
   await loadOptPresets();
   await loadOptHistory();
   syncOptAxisUi();
@@ -1928,6 +2033,7 @@ function initOptimize() {
     renderOptSymbolList();
     if (document.querySelector("#optPresetThisSymbol")?.checked) loadOptPresets();
   });
+  document.querySelector("#optStrategy")?.addEventListener("change", syncOptStrategyUi);
   document.querySelector("#optReviewWeekly")?.addEventListener("change", saveOptReviewWeekly);
   document.querySelector("#optReviewNotifyEmail")?.addEventListener("change", saveOptReviewMail);
   document.querySelector("#optReviewNotifyTelegram")?.addEventListener("change", saveOptReviewMail);

@@ -1,0 +1,493 @@
+"""Tester/backtest path for uploaded Pine engines (currently ALMA_IU)."""
+
+from __future__ import annotations
+
+import itertools
+import logging
+from typing import Any, Callable
+
+from app.database import SessionLocal, PineScript
+from app.services.bias_optimizer import (
+    BACKTEST_PERIODS,
+    TESTER_TIMEFRAMES,
+    OptimizeCancelled,
+    ProgressCallback,
+    SnapshotCallback,
+    StopCheck,
+    _assemble_found,
+    _bar_step_minutes,
+    _public_params,
+    _sanitize_metrics,
+    _values_from_spec,
+    build_strategy_chart,
+    load_backtest_frame,
+    prepare_backtest_ohlcv,
+)
+from app.services.borsapy_client import coverage_note, coverage_ok, scan_range_text
+from app.services.pine_alma_iu import (
+    ALMA_IU_SOURCE,
+    alma_iu_params_from_script,
+    alma_iu_series,
+    is_alma_iu_script,
+)
+from app.services.pine_market_bias import summarize_bias_trades
+from app.services.pine_parser import extract_al_condition
+from app.services.pine_storage import load_pine_content
+from app.utils.json_safe import json_safe
+
+logger = logging.getLogger(__name__)
+
+BACKTESTABLE_SOURCES = frozenset({ALMA_IU_SOURCE, "market_bias"})
+
+
+def list_tester_strategies() -> list[dict[str, Any]]:
+    """Built-in Bias + uploaded scripts that can run a trade backtest."""
+    rows: list[dict[str, Any]] = [
+        {
+            "key": "bias",
+            "pine_script_id": None,
+            "name": "Market Bias (built-in)",
+            "al_source": "market_bias",
+            "backtest": True,
+        }
+    ]
+    db = SessionLocal()
+    try:
+        for row in db.query(PineScript).order_by(PineScript.name.asc()).all():
+            source = (row.al_source or "").strip()
+            if not source:
+                sig = extract_al_condition(row.pine_content or "")
+                source = (sig.source if sig else "") or ""
+                if source and source != row.al_source:
+                    row.al_source = source
+                    db.commit()
+            if source not in BACKTESTABLE_SOURCES:
+                continue
+            rows.append(
+                {
+                    "key": f"pine:{row.id}",
+                    "pine_script_id": int(row.id),
+                    "name": row.name or f"Script #{row.id}",
+                    "al_source": source,
+                    "backtest": True,
+                }
+            )
+    finally:
+        db.close()
+    return rows
+
+
+def _load_pine(pine_script_id: int) -> tuple[str, str, str]:
+    db = SessionLocal()
+    try:
+        row = db.query(PineScript).filter(PineScript.id == int(pine_script_id)).first()
+        if not row:
+            raise ValueError("Pine script bulunamadı")
+        code = load_pine_content(row)
+        sig = extract_al_condition(code)
+        source = (row.al_source or (sig.source if sig else "") or "").strip()
+        if source and source != (row.al_source or ""):
+            row.al_source = source
+            if sig and sig.condition:
+                row.al_condition = sig.condition
+            db.commit()
+        name = row.name or f"Script #{pine_script_id}"
+        return code, source, name
+    finally:
+        db.close()
+
+
+def _alma_grid(body: dict[str, Any], base: dict[str, Any]) -> dict[str, list]:
+    """Reuse Bias form axes: ha_len→alma_len, ha_len2→med_len, osc→per_len, rr, swing, reverse."""
+    flags = body.get("optimize") if isinstance(body.get("optimize"), dict) else {}
+
+    def on(key: str, default: bool = True) -> bool:
+        if key not in flags:
+            return default
+        return bool(flags.get(key))
+
+    alma_vals = _values_from_spec(body.get("ha_len"), integer=True, fallback=[base["alma_len"]])
+    med_vals = _values_from_spec(body.get("ha_len2"), integer=True, fallback=[base["med_len"]])
+    per_vals = _values_from_spec(body.get("osc_len"), integer=True, fallback=[base["per_len"]])
+    rr_vals = _values_from_spec(body.get("rr_mult"), integer=False, fallback=[base["rr"]])
+    swing_vals = _values_from_spec(body.get("swing_bars"), integer=True, fallback=[base["swing_left"]])
+    rev_raw = body.get("reverse_exit")
+    if isinstance(rev_raw, str) and "," in rev_raw:
+        rev_vals = [x.strip().lower() in ("true", "1", "yes") for x in rev_raw.split(",") if x.strip()]
+    elif rev_raw is None:
+        rev_vals = [bool(base["reverse_opp"])]
+    else:
+        rev_vals = [str(rev_raw).strip().lower() in ("true", "1", "yes", "on")]
+
+    grid = {
+        "alma_len": alma_vals if on("ha_len") else [alma_vals[0]],
+        "med_len": med_vals if on("ha_len2") else [med_vals[0]],
+        "per_len": per_vals if on("osc_len") else [per_vals[0]],
+        "rr": rr_vals if on("rr_mult") else [rr_vals[0]],
+        "swing_left": swing_vals if on("swing_bars") else [swing_vals[0]],
+        "reverse_opp": rev_vals if on("reverse_exit") else [rev_vals[0]],
+    }
+    # med_mult: keep script default unless body carries it
+    med_mult = body.get("med_mult")
+    if med_mult is not None:
+        grid["med_mult"] = _values_from_spec(med_mult, integer=False, fallback=[base["med_mult"]])
+    else:
+        grid["med_mult"] = [base["med_mult"]]
+    return grid
+
+
+def _expand_grid(grid: dict[str, list], max_combos: int) -> list[dict[str, Any]]:
+    keys = list(grid.keys())
+    values = [list(grid[k]) for k in keys]
+    space = 1
+    for vals in values:
+        space *= max(1, len(vals))
+    combos = []
+    for row in itertools.product(*values):
+        combos.append(dict(zip(keys, row)))
+        if len(combos) >= max_combos:
+            break
+    return combos
+
+
+def _row_from_alma(params: dict[str, Any], metrics: dict[str, Any]) -> dict[str, Any]:
+    swing = int(params.get("swing_left") or 2)
+    return {
+        **metrics,
+        "ha_len": int(params.get("alma_len") or 0),
+        "ha_len2": int(params.get("med_len") or 0),
+        "osc_len": int(params.get("per_len") or 0),
+        "ha_htf": "",
+        "exitMode": "Swing RR",
+        "rrMult": float(params.get("rr") or 0),
+        "swingBars": swing,
+        "tp_pct": 0.0,
+        "sl_pct": 0.0,
+        "max_same": 1,
+        "reverse_exit": bool(params.get("reverse_opp")),
+        "require_bar": False,
+        "alma_len": int(params.get("alma_len") or 0),
+        "med_len": int(params.get("med_len") or 0),
+        "per_len": int(params.get("per_len") or 0),
+        "med_mult": float(params.get("med_mult") or 0),
+        "strategy": ALMA_IU_SOURCE,
+    }
+
+
+def run_alma_iu_optimize(
+    body: dict[str, Any],
+    *,
+    pine_code: str,
+    script_name: str,
+    on_progress: ProgressCallback | None = None,
+    should_stop: StopCheck | None = None,
+    on_partial: SnapshotCallback | None = None,
+    on_frame: Callable[[Any], None] | None = None,
+) -> dict[str, Any]:
+    from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
+    from app.services.ticker_format import clean_fx_symbol
+    from app.services.borsapy_client import backtest_period_days
+
+    raw_symbol = str(body.get("symbol") or "").strip().upper()
+    fx_mode = is_fx_pair(raw_symbol)
+    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    timeframe = str(body.get("timeframe") or "15m").strip()
+    period = str(body.get("period") or "60d").strip() or "60d"
+    if period not in BACKTEST_PERIODS:
+        raise ValueError("Veri süresi 40 gün–2 yıl aralığında olmalı")
+    if not symbol:
+        raise ValueError("Sembol gerekli")
+    if timeframe not in TESTER_TIMEFRAMES:
+        raise ValueError("Periyot 3m, 5m, 7m, 10m, 15m, 30m, 1h veya 1d olmalı")
+
+    def stopped() -> bool:
+        return bool(should_stop and should_stop())
+
+    if stopped():
+        raise OptimizeCancelled("Tarama durduruldu")
+
+    side = str(body.get("side") or "both").strip().lower()
+    overrides = {"scan_side": side}
+    if isinstance(body.get("pine_input_overrides"), dict):
+        overrides.update(body["pine_input_overrides"])
+    base = alma_iu_params_from_script(pine_code, overrides)
+    grid = _alma_grid(body, base)
+    max_combos = max(1, min(50000, int(body.get("max_combos") or 500)))
+    combos = _expand_grid(grid, max_combos)
+    space = 1
+    for vals in grid.values():
+        space *= max(1, len(vals))
+
+    feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
+    if on_progress:
+        on_progress("downloading", 0, 1, f"{feed_label} {timeframe} indiriliyor")
+    df = load_backtest_frame(symbol, timeframe, period)
+    if on_frame:
+        on_frame(df)
+    if stopped():
+        raise OptimizeCancelled("Tarama durduruldu")
+
+    filters = {
+        "min_win_rate": float(body.get("min_win_rate") or 0),
+        "max_drawdown": float(body.get("max_drawdown") if body.get("max_drawdown") is not None else 100),
+        "min_profit_factor": float(body.get("min_profit_factor") or 0),
+        "min_profit": float(body.get("min_profit") or 0),
+        "min_trades": float(body.get("min_trades") or 8),
+    }
+    start = df.index[0]
+    end = df.index[-1]
+    try:
+        span_days = int((end - start).days)
+    except Exception:
+        span_days = 0
+
+    meta = {
+        "symbol": symbol,
+        "market": "fx" if fx_mode else "viop",
+        "tv_symbol": feed_label,
+        "timeframe": timeframe,
+        "period": period,
+        "bars": int(len(df)),
+        "from": start.isoformat() if hasattr(start, "isoformat") else str(start),
+        "to": end.isoformat() if hasattr(end, "isoformat") else str(end),
+        "filters": filters,
+        "grid_size": space,
+        "sampling": "alma_iu",
+        "scan_range": scan_range_text(start, end),
+        "bar_step_min": _bar_step_minutes(df),
+        "requested_days": backtest_period_days(period),
+        "actual_days": span_days,
+        "coverage_ok": coverage_ok(period, span_days),
+        "coverage_note": coverage_note(timeframe, period, span_days, start=start, end=end),
+        "strategy": ALMA_IU_SOURCE,
+        "strategy_name": script_name,
+        "pine_script_id": body.get("pine_script_id"),
+    }
+
+    frame = prepare_backtest_ohlcv(df)
+    tested = passed = errors = 0
+    first_error = ""
+    rows: list[dict[str, Any]] = []
+    total = max(1, len(combos))
+    scan_all = bool(body.get("scan_all"))
+
+    for i, combo in enumerate(combos):
+        if stopped():
+            raise OptimizeCancelled("Tarama durduruldu")
+        tested += 1
+        try:
+            params = {
+                **base,
+                **combo,
+                "swing_right": int(combo.get("swing_left") or base["swing_right"]),
+                "allow_long": side in ("buy", "both"),
+                "allow_short": side in ("sell", "both"),
+            }
+            series = alma_iu_series(frame, **params)
+            metrics = _sanitize_metrics(summarize_bias_trades(series.get("trades") or []))
+            ok = (
+                metrics["trades"] >= filters["min_trades"]
+                and metrics["win_rate"] >= filters["min_win_rate"]
+                and metrics["profit_factor"] >= filters["min_profit_factor"]
+                and metrics["net_profit_pct"] >= filters["min_profit"]
+                and metrics["max_drawdown"] <= filters["max_drawdown"]
+            )
+            if ok or scan_all:
+                if ok:
+                    passed += 1
+                rows.append(_row_from_alma(params, metrics))
+        except Exception as exc:
+            errors += 1
+            if not first_error:
+                first_error = str(exc)
+            logger.warning("ALMA_IU combo failed: %s", exc)
+        if on_progress and (i % 5 == 0 or i + 1 == total):
+            on_progress("searching", i + 1, total, f"ALMA_IU {i + 1}/{total}")
+        if on_partial and (i % 10 == 0 or i + 1 == total):
+            found = _assemble_found(
+                tested=tested,
+                passed=passed,
+                errors=errors,
+                first_error=first_error,
+                cancelled=False,
+                partial=True,
+                refs=[],
+                rows=rows,
+            )
+            on_partial({**meta, "combo_count": tested, **found})
+
+    rows.sort(key=lambda r: (-float(r.get("profit_factor") or 0), -float(r.get("win_rate") or 0)))
+    found = _assemble_found(
+        tested=tested,
+        passed=passed,
+        errors=errors,
+        first_error=first_error,
+        cancelled=False,
+        partial=False,
+        refs=[],
+        rows=rows,
+    )
+    return {**meta, "combo_count": tested, **found}
+
+
+def chart_alma_iu_combo(
+    df,
+    *,
+    chart_tf: str,
+    pine_code: str,
+    params: dict[str, Any],
+    start_equity: float = 10000.0,
+) -> dict[str, Any]:
+    frame = prepare_backtest_ohlcv(df)
+    if frame is None or frame.empty:
+        raise RuntimeError("OHLCV hazırlanamadı")
+    # Accept Bias-shaped public params from the results table.
+    mapped = {
+        "alma_len": int(params.get("alma_len") or params.get("ha_len") or 24),
+        "med_len": int(params.get("med_len") or params.get("ha_len2") or 21),
+        "per_len": int(params.get("per_len") or params.get("osc_len") or 21),
+        "rr": float(params.get("rr") or params.get("rrMult") or params.get("rr_mult") or 1.0),
+        "swing_left": int(params.get("swing_left") or params.get("swingBars") or params.get("swing_bars") or 2),
+        "reverse_opp": bool(
+            params.get("reverse_opp")
+            if "reverse_opp" in params
+            else params.get("reverse_exit", False)
+        ),
+        "med_mult": float(params.get("med_mult") or 1.8),
+    }
+    mapped["swing_right"] = mapped["swing_left"]
+    base = alma_iu_params_from_script(pine_code, mapped)
+    engine = {**base, **mapped}
+    series = alma_iu_series(frame, **engine)
+    trades = list(series.get("trades") or [])
+    metrics = _sanitize_metrics(summarize_bias_trades(trades, start_equity=start_equity))
+    curve = build_strategy_chart(trades, start_equity=start_equity)
+    start = frame.index[0]
+    end = frame.index[-1]
+    return json_safe(
+        {
+            "timeframe": chart_tf,
+            "bars": int(len(frame)),
+            "from": start.isoformat() if hasattr(start, "isoformat") else str(start),
+            "to": end.isoformat() if hasattr(end, "isoformat") else str(end),
+            "params": {
+                **_public_params(
+                    {
+                        "ha_len": engine["alma_len"],
+                        "ha_len2": engine["med_len"],
+                        "osc_len": engine["per_len"],
+                        "ha_htf": "",
+                        "exit_mode": "Swing RR",
+                        "rr_mult": engine["rr"],
+                        "swing_bars": engine["swing_left"],
+                        "tp_pct": 0.0,
+                        "sl_pct": 0.0,
+                        "max_same": 1,
+                        "reverse_exit": engine["reverse_opp"],
+                        "require_bar": False,
+                    }
+                ),
+                "alma_len": engine["alma_len"],
+                "med_len": engine["med_len"],
+                "per_len": engine["per_len"],
+                "med_mult": engine["med_mult"],
+                "strategy": ALMA_IU_SOURCE,
+            },
+            "metrics": metrics,
+            "trades": trades,
+            **curve,
+        }
+    )
+
+
+def run_selected_optimize(
+    body: dict[str, Any],
+    on_progress: ProgressCallback | None = None,
+    should_stop: StopCheck | None = None,
+    on_partial: SnapshotCallback | None = None,
+    on_frame: Callable[[Any], None] | None = None,
+) -> dict[str, Any]:
+    """Dispatch Bias vs uploaded backtestable script."""
+    from app.services.bias_optimizer import run_bias_optimize
+
+    pine_id = body.get("pine_script_id")
+    strategy = str(body.get("strategy") or "").strip().lower()
+    if not pine_id and strategy in ("", "bias", "market_bias"):
+        return run_bias_optimize(
+            body,
+            on_progress=on_progress,
+            should_stop=should_stop,
+            on_partial=on_partial,
+            on_frame=on_frame,
+        )
+    if not pine_id:
+        raise ValueError("Pine script seçilmedi")
+    code, source, name = _load_pine(int(pine_id))
+    if source == ALMA_IU_SOURCE or is_alma_iu_script(code):
+        return run_alma_iu_optimize(
+            {**body, "pine_script_id": int(pine_id)},
+            pine_code=code,
+            script_name=name,
+            on_progress=on_progress,
+            should_stop=should_stop,
+            on_partial=on_partial,
+            on_frame=on_frame,
+        )
+    if source == "market_bias":
+        # Uploaded Market Bias script: still use Bias grid optimizer.
+        return run_bias_optimize(
+            body,
+            on_progress=on_progress,
+            should_stop=should_stop,
+            on_partial=on_partial,
+            on_frame=on_frame,
+        )
+    raise ValueError(
+        f"Bu script tester backtest desteklemiyor (al_source={source or 'yok'}). "
+        "Şimdilik Market Bias veya ALMA_IU seçin."
+    )
+
+
+def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
+    from app.services.bias_optimizer import chart_bias_combo, get_job_frame, load_backtest_frame
+    from app.services.borsapy_client import is_borsapy_available, tradingview_auth_configured
+    from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
+    from app.services.ticker_format import clean_fx_symbol
+
+    pine_id = body.get("pine_script_id")
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    strategy = str(body.get("strategy") or params.get("strategy") or "").strip().lower()
+    if not pine_id and strategy not in (ALMA_IU_SOURCE, "alma_iu"):
+        return chart_bias_combo(body)
+
+    raw_symbol = str(body.get("symbol") or "").strip().upper()
+    fx_mode = is_fx_pair(raw_symbol)
+    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    timeframe = str(body.get("timeframe") or "15m").strip()
+    period = str(body.get("period") or "60d").strip() or "60d"
+    start_equity = float(body.get("start_equity") or 10000.0)
+    job_id = str(body.get("job_id") or "").strip()
+    df = get_job_frame(job_id) if job_id else None
+    if df is None:
+        if not is_borsapy_available():
+            raise RuntimeError("borsapy yüklü değil")
+        if not tradingview_auth_configured():
+            raise RuntimeError("TradingView sessionid / sessionid_sign .env içinde yok")
+        df = load_backtest_frame(symbol, timeframe, period)
+
+    if pine_id:
+        code, source, _name = _load_pine(int(pine_id))
+    else:
+        code, source = "", ALMA_IU_SOURCE
+    if source == ALMA_IU_SOURCE or strategy in (ALMA_IU_SOURCE, "alma_iu"):
+        if not code and pine_id:
+            code, source, _name = _load_pine(int(pine_id))
+        out = chart_alma_iu_combo(
+            df, chart_tf=timeframe, pine_code=code or "// ALMA_IU", params=params, start_equity=start_equity
+        )
+        out["symbol"] = symbol
+        out["market"] = "fx" if fx_mode else "viop"
+        out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
+        out["period"] = period
+        return out
+    return chart_bias_combo(body)

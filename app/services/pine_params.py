@@ -62,6 +62,7 @@ def pine_inputs_for_api(
         d["value"] = effective_param_value(p, saved_defaults)
         d["pine_default"] = d["default"]
         out.append(d)
+    from app.services.pine_alma_iu import is_alma_iu_script
     from app.services.pine_bias_alma_guven import is_bias_alma_guven_script
     from app.services.pine_bias_ts import is_bias_ts_script
     from app.services.pine_market_bias import is_market_bias_script
@@ -102,7 +103,8 @@ def pine_inputs_for_api(
 
     if (
         (
-            is_bias_alma_guven_script(pine_code)
+            is_alma_iu_script(pine_code)
+            or is_bias_alma_guven_script(pine_code)
             or is_bias_ts_script(pine_code)
             or is_market_bias_script(pine_code)
         )
