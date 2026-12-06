@@ -357,6 +357,10 @@ function optRowValue(row, key) {
   if (key === "require_bar") return p.require_bar ? 1 : 0;
   if (key === "exitMode") return optExitLabel(p.exitMode);
   if (key === "ha_htf") return p.ha_htf || "";
+  if (key === "alma_len") return p.alma_len ?? p.ha_len;
+  if (key === "med_len") return p.med_len ?? p.ha_len2;
+  if (key === "per_len") return p.per_len ?? p.osc_len;
+  if (key === "pine_summary") return optAlmaPineSummary(p);
   return p[key];
 }
 
@@ -369,6 +373,10 @@ function optRowHaystack(row) {
     row.net_profit_pct,
     row.max_drawdown,
     row.trades,
+    p.alma_len ?? p.ha_len,
+    p.med_len ?? p.ha_len2,
+    p.per_len ?? p.osc_len,
+    p.med_mult,
     p.ha_len,
     p.ha_len2,
     p.osc_len,
@@ -381,6 +389,7 @@ function optRowHaystack(row) {
     optBoolLabel(p.reverse_exit),
     optBoolLabel(p.require_bar),
     p.maxSame,
+    optAlmaPineSummary(p),
   ]
     .map((v) => String(v ?? "").toLowerCase())
     .join(" ");
@@ -435,11 +444,84 @@ function syncOptSortHeaders() {
   });
 }
 
+function syncOptResultHeaders(alma) {
+  const head = document.querySelector(".opt-results-table thead tr");
+  if (!head) return;
+  if (alma) {
+    head.innerHTML = `
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="rank">#</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="win_rate">WR %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="profit_factor">PF</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="net_profit_pct">Kâr %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="max_drawdown">DD %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="trades">İşlem</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="alma_len">ALMA</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="med_len">Med</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="per_len">Per</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="med_mult">Med×</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="rrMult">RR</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="swingBars">Swing</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="exitMode">SL</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="reverse_exit">Rev</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="pine_summary">Pine</button></th>
+      <th></th>`;
+  } else {
+    head.innerHTML = `
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="rank">#</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="win_rate">WR %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="profit_factor">PF</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="net_profit_pct">Kâr %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="max_drawdown">DD %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="trades">İşlem</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="ha_len">HA</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="ha_len2">Smooth</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="osc_len">Osc</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="ha_htf">HTF</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="exitMode">Çıkış</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="rrMult">RR</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="swingBars">Swing</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="tp_pct">TP %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="sl_pct">SL %</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="reverse_exit">Rev</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="require_bar">Mum</button></th>
+      <th aria-sort="none"><button type="button" class="opt-sort" data-opt-sort="maxSame">Same</button></th>
+      <th></th>`;
+  }
+}
+
+function optAlmaPineSummary(p) {
+  const over = p?.pine_overrides;
+  if (!over || typeof over !== "object") return "—";
+  const skip = new Set([
+    "scan_side",
+    "alma_len",
+    "med_len",
+    "per_len",
+    "med_mult",
+    "rr",
+    "swing_left",
+    "swing_right",
+    "reverse_opp",
+    "sl_mode",
+    "tp_mode",
+  ]);
+  const bits = [];
+  for (const [k, v] of Object.entries(over)) {
+    if (skip.has(k) || v === undefined || v === null || v === "") continue;
+    bits.push(`${k}=${v}`);
+    if (bits.length >= 4) break;
+  }
+  return bits.length ? bits.join(" · ") : "—";
+}
+
 function paintOptTable() {
   const body = document.querySelector("#optResultBody");
   const countEl = document.querySelector("#optResultCount");
   const tools = document.querySelector("#optResultTools");
   if (!body) return;
+  const alma = isAlmaOptPayload();
+  const colSpan = alma ? 16 : 19;
+  syncOptResultHeaders(alma);
   const all = optLastPayload?.results || [];
   if (tools) tools.hidden = all.length === 0;
   syncOptExportButtons(all.length);
@@ -451,8 +533,8 @@ function paintOptTable() {
     const err = optLastPayload?.error ? ` ${optLastPayload.error}` : "";
     const waiting = optLastPayload?.partial || !!optJobId;
     body.innerHTML = waiting
-      ? `<tr class="empty"><td colspan="19">Sonuçlar bulundukça burada listelenir.</td></tr>`
-      : `<tr class="empty"><td colspan="19">Eşikleri geçen (veya yakın) set yok.${optEsc(err)}</td></tr>`;
+      ? `<tr class="empty"><td colspan="${colSpan}">Sonuçlar bulundukça burada listelenir.</td></tr>`
+      : `<tr class="empty"><td colspan="${colSpan}">Eşikleri geçen (veya yakın) set yok.${optEsc(err)}</td></tr>`;
     return;
   }
   const filtered = sortOptRows(filterOptRows(all));
@@ -461,7 +543,7 @@ function paintOptTable() {
     countEl.textContent = `${filtered.length} / ${all.length} satır gösteriliyor`;
   }
   if (!filtered.length) {
-    body.innerHTML = `<tr class="empty"><td colspan="19">Filtreye uyan satır yok.</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="${colSpan}">Filtreye uyan satır yok.</td></tr>`;
     return;
   }
   body.innerHTML = filtered
@@ -472,6 +554,32 @@ function paintOptTable() {
         .join(" ");
       const json = optEsc(JSON.stringify(pineOverridesFromRow(p)));
       const rankLabel = r.tag === "referans" ? `${r.rank} · Ref` : r.rank;
+      if (alma) {
+        const almaLen = p.alma_len ?? p.ha_len ?? "";
+        const medLen = p.med_len ?? p.ha_len2 ?? "";
+        const perLen = p.per_len ?? p.osc_len ?? "";
+        return `<tr class="${cls}">
+          <td>${rankLabel}</td>
+          <td>${r.win_rate}</td>
+          <td>${r.profit_factor}</td>
+          <td>${r.net_profit_pct}</td>
+          <td>${r.max_drawdown}</td>
+          <td>${r.trades}</td>
+          <td>${almaLen}</td>
+          <td>${medLen}</td>
+          <td>${perLen}</td>
+          <td>${p.med_mult ?? ""}</td>
+          <td>${p.rrMult ?? ""}</td>
+          <td>${p.swingBars ?? ""}</td>
+          <td>${optEsc(p.exitMode || "")}</td>
+          <td>${optBoolLabel(p.reverse_exit)}</td>
+          <td title="${optEsc(optAlmaPineSummary(p))}">${optEsc(optAlmaPineSummary(p))}</td>
+          <td><div class="opt-row-actions">
+            <button type="button" class="btn secondary btn-sm" data-opt-chart="${json}">Grafik</button>
+            <button type="button" class="btn secondary btn-sm" data-opt-copy="${json}">Kopyala</button>
+          </div></td>
+        </tr>`;
+      }
       return `<tr class="${cls}">
         <td>${rankLabel}</td>
         <td>${r.win_rate}</td>
@@ -529,6 +637,7 @@ function renderOptCompare(payload) {
     card.innerHTML = "";
     return;
   }
+  const alma = isAlmaOptPayload(payload);
   let note = payload?.coverage_note || "";
   if (ref && best) {
     if (best.profit_factor > ref.profit_factor && best.net_profit_pct > ref.net_profit_pct) {
@@ -539,10 +648,17 @@ function renderOptCompare(payload) {
       note = `${note ? `${note} ` : ""}Referans bu örneklemde PF açısından önde veya eşit.`;
     }
   }
+  const refTitle = alma ? "Pine referans" : "Manuel referans";
+  const stratBit = payload?.strategy_name
+    ? `<p class="hint">${optEsc(payload.strategy_name)}${alma ? " · ALMA_IU" : ""}</p>`
+    : alma
+      ? `<p class="hint">ALMA_IU</p>`
+      : "";
   card.hidden = false;
   card.innerHTML = `
+    ${stratBit}
     <div class="opt-compare-item">
-      <h3>Manuel referans</h3>
+      <h3>${refTitle}</h3>
       <p>${ref ? optEsc(optMetricLine(ref)) : "Bu taramaya referans eklenmedi."}</p>
     </div>
     <div class="opt-compare-item">
@@ -563,7 +679,12 @@ function renderOptResults(payload, live) {
   const space = optLastPayload.grid_size || 0;
   if (title) {
     const liveBit = optLastPayload.partial ? " · taranıyor" : "";
-    title.textContent = `${optLastPayload.symbol || ""} sonuçları${liveBit}`;
+    const stratBit = optLastPayload.strategy_name
+      ? ` · ${optLastPayload.strategy_name}`
+      : optLastPayload.strategy === "alma_iu"
+        ? " · ALMA_IU"
+        : "";
+    title.textContent = `${optLastPayload.symbol || ""} sonuçları${stratBit}${liveBit}`;
   }
   if (hint) {
     const refine = optLastPayload.refine;
@@ -1009,6 +1130,20 @@ function isPineTesterStrategy() {
   return !!row.pine_script_id || row.al_source === "alma_iu" || String(row.key || "").startsWith("pine:");
 }
 
+function isOptPineMode() {
+  const row = selectedOptStrategy();
+  return isPineTesterStrategy() && row.al_source !== "market_bias";
+}
+
+function isAlmaOptPayload(payload = optLastPayload) {
+  if (!payload) return false;
+  return (
+    payload.strategy === "alma_iu" ||
+    payload.sampling === "alma_iu" ||
+    !!payload.pine_script_id
+  );
+}
+
 function pineDefaultNum(p) {
   const raw = p.value ?? p.default ?? 0;
   const n = Number(raw);
@@ -1268,7 +1403,7 @@ function setOptBiasUiVisible(showBias) {
 async function loadOptPineParamsForStrategy() {
   const strat = selectedOptStrategy();
   const pineId = strat.pine_script_id;
-  const pineMode = isPineTesterStrategy() && !!pineId && strat.al_source !== "market_bias";
+  const pineMode = isOptPineMode() && !!pineId;
   if (!pineMode) {
     setOptBiasUiVisible(true);
     optPineParams = [];
@@ -1289,8 +1424,7 @@ async function loadOptPineParamsForStrategy() {
 }
 
 function syncOptStrategyUi() {
-  const strat = selectedOptStrategy();
-  const pineMode = isPineTesterStrategy() && strat.al_source !== "market_bias";
+  const pineMode = isOptPineMode();
   // Hide Bias axes immediately so they never flash/stay visible while Pine loads.
   setOptBiasUiVisible(!pineMode);
   const gridHint = document.querySelector("#optGridSectionHint");
@@ -1328,21 +1462,17 @@ async function loadOptStrategies() {
 
 function collectOptBody() {
   const strat = selectedOptStrategy();
-  const pineGrid =
-    isPineTesterStrategy() && selectedOptStrategy().al_source !== "market_bias"
-      ? collectOptPineParamGrid()
-      : null;
-  const reference = pineGrid
-    ? { enabled: true, pine_overrides: collectOptPineReferenceOverrides() }
-    : collectOptReference();
-  return {
+  const pineMode = isOptPineMode();
+  const pineGrid = pineMode ? collectOptPineParamGrid() : null;
+  const isAlma = pineMode && strat.al_source === "alma_iu";
+  const body = {
     symbol: optCsv("#optSymbol"),
     timeframe: document.querySelector("#optTimeframe")?.value || "15m",
     period: document.querySelector("#optPeriod")?.value || "60d",
     mode: document.querySelector("#optMode")?.value || "quick",
     side: document.querySelector("#optSide")?.value || "both",
-    strategy: strat.al_source === "alma_iu" ? "alma_iu" : "bias",
-    pine_script_id: strat.pine_script_id || null,
+    strategy: isAlma ? "alma_iu" : pineMode ? String(strat.al_source || "alma_iu") : "bias",
+    pine_script_id: pineMode ? strat.pine_script_id || null : null,
     pine_param_grid: pineGrid,
     max_combos: Math.max(20, Math.min(OPT_MAX_COMBOS, Math.round(optNum("#optMaxCombos", OPT_MAX_COMBOS)))),
     scan_all: !!document.querySelector("#optScanAll")?.checked,
@@ -1351,21 +1481,31 @@ function collectOptBody() {
     min_profit_factor: optNum("#optMinPf", 1.3),
     min_profit: optNum("#optMinProfit", 8),
     min_trades: Math.round(optNum("#optMinTrades", 10)),
-    ha_len: optRange("optHaLen", [48, 16, 80]),
-    ha_len2: optRange("optHaLen2", [72, 24, 96]),
-    osc_len: optRange("optOscLen", [7, 4, 11]),
-    ha_htf: optRange("optHaHtf", [30, 15, 30]),
-    exit_mode: document.querySelector("#optExitMode")?.value || "Swing RR",
-    rr_mult: optRange("optRr", [1.2, 0.4, 2]),
-    swing_bars: optRange("optSwing", [8, 3, 11]),
-    tp_pct: optRange("optTpPct", [1.5, 0.5, 2.5]),
-    sl_pct: optRange("optSlPct", [0.8, 0.35, 1.5]),
-    max_same: optRange("optMaxSame", [1, 1, 2]),
-    reverse_exit: document.querySelector("#optReverse")?.value || "true",
-    require_bar: document.querySelector("#optRequireBar")?.value || "false",
-    optimize: collectOptFlags(),
-    reference,
   };
+  if (pineMode) {
+    // ALMA/Pine: never send Bias axes — scan only pine_param_grid.
+    body.optimize = {};
+    body.reference = {
+      enabled: true,
+      pine_overrides: collectOptPineReferenceOverrides(),
+    };
+    return body;
+  }
+  body.ha_len = optRange("optHaLen", [48, 16, 80]);
+  body.ha_len2 = optRange("optHaLen2", [72, 24, 96]);
+  body.osc_len = optRange("optOscLen", [7, 4, 11]);
+  body.ha_htf = optRange("optHaHtf", [30, 15, 30]);
+  body.exit_mode = document.querySelector("#optExitMode")?.value || "Swing RR";
+  body.rr_mult = optRange("optRr", [1.2, 0.4, 2]);
+  body.swing_bars = optRange("optSwing", [8, 3, 11]);
+  body.tp_pct = optRange("optTpPct", [1.5, 0.5, 2.5]);
+  body.sl_pct = optRange("optSlPct", [0.8, 0.35, 1.5]);
+  body.max_same = optRange("optMaxSame", [1, 1, 2]);
+  body.reverse_exit = document.querySelector("#optReverse")?.value || "true";
+  body.require_bar = document.querySelector("#optRequireBar")?.value || "false";
+  body.optimize = collectOptFlags();
+  body.reference = collectOptReference();
+  return body;
 }
 
 function collectOptReference() {

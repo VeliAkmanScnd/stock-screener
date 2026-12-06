@@ -183,12 +183,22 @@ def _session_values(spec: dict[str, Any]) -> list[str]:
 
 
 def _pine_override_combos(body: dict[str, Any], max_combos: int) -> list[dict[str, Any]] | None:
-    """Build Pine input override combos from tester `pine_param_grid`."""
+    """Build Pine input override combos from tester `pine_param_grid`.
+
+    Empty dict means “Pine mode, use script defaults only” (single combo),
+    not “fall back to Bias-shaped legacy axes”.
+    """
     from app.services.bias_optimizer import numeric_span
 
-    raw = body.get("pine_param_grid")
-    if not isinstance(raw, dict) or not raw:
+    if "pine_param_grid" not in body:
         return None
+    raw = body.get("pine_param_grid")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    if not raw:
+        return [{}]
     axes: dict[str, list[Any]] = {}
     for name, spec in raw.items():
         if not isinstance(spec, dict):

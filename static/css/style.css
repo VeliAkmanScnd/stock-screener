@@ -2372,6 +2372,15 @@ body {
   display: none;
 }
 
+/* Author display:grid must not override the HTML hidden attribute. */
+#optBiasGridWrap[hidden],
+#optPineGridWrap[hidden],
+#optRefWrap[hidden],
+.opt-pine-grid-wrap[hidden],
+.opt-range-grid[hidden] {
+  display: none !important;
+}
+
 .opt-pine-grid-wrap {
   margin-top: 0.35rem;
 }
