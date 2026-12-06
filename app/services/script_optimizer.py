@@ -268,10 +268,37 @@ def run_alma_iu_optimize(
     tested = passed = errors = 0
     first_error = ""
     rows: list[dict[str, Any]] = []
-    total = max(1, len(combos))
+    refs: list[dict[str, Any]] = []
     scan_all = bool(body.get("scan_all"))
 
-    for i, combo in enumerate(combos):
+    ref_raw = body.get("reference") if isinstance(body.get("reference"), dict) else {}
+    ref_combo = None
+    if ref_raw.get("enabled", True):
+        swing = int(ref_raw.get("swing_bars") or base["swing_left"])
+        ref_combo = {
+            "alma_len": int(ref_raw.get("ha_len") or base["alma_len"]),
+            "med_len": int(ref_raw.get("ha_len2") or base["med_len"]),
+            "per_len": int(ref_raw.get("osc_len") or base["per_len"]),
+            "rr": float(ref_raw.get("rr_mult") or base["rr"]),
+            "swing_left": swing,
+            "reverse_opp": str(ref_raw.get("reverse_exit", base["reverse_opp"])).lower()
+            in ("true", "1", "yes", "on"),
+            "med_mult": float(base["med_mult"]),
+        }
+
+    work_combos: list[tuple[dict[str, Any], bool]] = []
+    if ref_combo is not None:
+        work_combos.append((ref_combo, True))
+    for combo in combos:
+        if ref_combo and all(
+            combo.get(k) == ref_combo.get(k)
+            for k in ("alma_len", "med_len", "per_len", "rr", "swing_left", "reverse_opp")
+        ):
+            continue
+        work_combos.append((combo, False))
+    total = max(1, len(work_combos))
+
+    for i, (combo, is_ref) in enumerate(work_combos):
         if stopped():
             raise OptimizeCancelled("Tarama durduruldu")
         tested += 1
@@ -292,10 +319,15 @@ def run_alma_iu_optimize(
                 and metrics["net_profit_pct"] >= filters["min_profit"]
                 and metrics["max_drawdown"] <= filters["max_drawdown"]
             )
-            if ok or scan_all:
-                if ok:
+            row = _row_from_alma(params, metrics)
+            if is_ref:
+                row["tag"] = "referans"
+                refs.append(row)
+            if ok or scan_all or is_ref:
+                if ok and not is_ref:
                     passed += 1
-                rows.append(_row_from_alma(params, metrics))
+                if not is_ref:
+                    rows.append(row)
         except Exception as exc:
             errors += 1
             if not first_error:
@@ -311,7 +343,7 @@ def run_alma_iu_optimize(
                 first_error=first_error,
                 cancelled=False,
                 partial=True,
-                refs=[],
+                refs=refs,
                 rows=rows,
             )
             on_partial({**meta, "combo_count": tested, **found})
@@ -324,7 +356,7 @@ def run_alma_iu_optimize(
         first_error=first_error,
         cancelled=False,
         partial=False,
-        refs=[],
+        refs=refs,
         rows=rows,
     )
     return {**meta, "combo_count": tested, **found}

@@ -1176,11 +1176,11 @@
             <button type="button" class="btn secondary btn-sm" id="btnOptRefFromGrid">Izgara başlangıcını al</button>
           </div>
           <div class="opt-ref-grid">
-            <label class="field"><span>HA</span><input type="number" id="optRefHaLen" value="100" min="2" step="1" inputmode="numeric" /></label>
-            <label class="field"><span>Smooth</span><input type="number" id="optRefHaLen2" value="100" min="2" step="1" inputmode="numeric" /></label>
-            <label class="field"><span>Osc</span><input type="number" id="optRefOscLen" value="7" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field"><span>HTF</span><input type="number" id="optRefHaHtf" value="30" min="0" step="1" inputmode="numeric" /></label>
-            <label class="field">
+            <label class="field" data-opt-ref="ha_len"><span id="optRefHaLenLabel">HA</span><input type="number" id="optRefHaLen" value="100" min="2" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="ha_len2"><span id="optRefHaLen2Label">Smooth</span><input type="number" id="optRefHaLen2" value="100" min="2" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="osc_len"><span id="optRefOscLenLabel">Osc</span><input type="number" id="optRefOscLen" value="7" min="1" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="ha_htf"><span id="optRefHaHtfLabel">HTF</span><input type="number" id="optRefHaHtf" value="30" min="0" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="exit_mode">
               <span>Çıkış</span>
               <select id="optRefExitMode">
                 <option value="Swing RR" selected>Swing R/R</option>
@@ -1188,19 +1188,19 @@
                 <option value="Points">Points</option>
               </select>
             </label>
-            <label class="field"><span>RR</span><input type="number" id="optRefRr" value="1" min="0.1" step="any" inputmode="decimal" /></label>
-            <label class="field"><span>Swing</span><input type="number" id="optRefSwing" value="4" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field"><span>TP %</span><input type="number" id="optRefTpPct" value="2" min="0" step="any" inputmode="decimal" /></label>
-            <label class="field"><span>SL %</span><input type="number" id="optRefSlPct" value="1" min="0" step="any" inputmode="decimal" /></label>
-            <label class="field"><span>Max same</span><input type="number" id="optRefMaxSame" value="2" min="1" step="1" inputmode="numeric" /></label>
-            <label class="field">
+            <label class="field" data-opt-ref="rr"><span>RR</span><input type="number" id="optRefRr" value="1" min="0.1" step="any" inputmode="decimal" /></label>
+            <label class="field" data-opt-ref="swing"><span>Swing</span><input type="number" id="optRefSwing" value="4" min="1" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="tp_pct"><span>TP %</span><input type="number" id="optRefTpPct" value="2" min="0" step="any" inputmode="decimal" /></label>
+            <label class="field" data-opt-ref="sl_pct"><span>SL %</span><input type="number" id="optRefSlPct" value="1" min="0" step="any" inputmode="decimal" /></label>
+            <label class="field" data-opt-ref="max_same"><span>Max same</span><input type="number" id="optRefMaxSame" value="2" min="1" step="1" inputmode="numeric" /></label>
+            <label class="field" data-opt-ref="reverse">
               <span>Reverse</span>
               <select id="optRefReverse">
                 <option value="true" selected>Açık</option>
                 <option value="false">Kapalı</option>
               </select>
             </label>
-            <label class="field">
+            <label class="field" data-opt-ref="require_bar">
               <span>Sinyal mumu</span>
               <select id="optRefRequireBar">
                 <option value="false" selected>Kapalı</option>
@@ -1209,7 +1209,7 @@
             </label>
           </div>
           <h3 class="opt-subhead">Parametre ızgarası</h3>
-          <p class="hint">Kutu açıkken aralık taranır. Kapalıysa yalnızca değer (başlangıç) kullanılır.</p>
+          <p class="hint" id="optGridSectionHint">Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.</p>
           <div class="opt-range-grid">
             <div class="field" data-opt-axis="ha_len">
               <label class="opt-field-head"><input type="checkbox" class="opt-enable" id="optHaLenOn" checked /><span id="optHaLenLabel">HA periyot</span></label>

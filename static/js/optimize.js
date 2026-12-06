@@ -973,15 +973,11 @@ function selectedOptStrategy() {
 }
 
 function isAlmaIuStrategy() {
-  const row = selectedOptStrategy();
-  return row.al_source === "alma_iu" || String(row.key || "").startsWith("pine:");
+  return selectedOptStrategy().al_source === "alma_iu";
 }
 
 function syncOptStrategyUi() {
-  const alma = (() => {
-    const row = selectedOptStrategy();
-    return row.al_source === "alma_iu";
-  })();
+  const alma = isAlmaIuStrategy();
   const setLabel = (id, text) => {
     const el = document.querySelector(id);
     if (el) el.textContent = text;
@@ -989,11 +985,23 @@ function syncOptStrategyUi() {
   setLabel("#optHaLenLabel", alma ? "Alma Length" : "HA periyot");
   setLabel("#optHaLen2Label", alma ? "Median Period" : "HA smoothing");
   setLabel("#optOscLenLabel", alma ? "Percentile Length" : "Oscillator");
-  const hideIds = ["[data-opt-axis='ha_htf']", "[data-opt-axis='exit_mode']", "[data-opt-axis='max_same']", "[data-opt-axis='require_bar']", "[data-opt-axis='tp_pct']", "[data-opt-axis='sl_pct']"];
-  hideIds.forEach((sel) => {
-    document.querySelectorAll(sel).forEach((el) => {
+  setLabel("#optRefHaLenLabel", alma ? "Alma" : "HA");
+  setLabel("#optRefHaLen2Label", alma ? "Median" : "Smooth");
+  setLabel("#optRefOscLenLabel", alma ? "Percentile" : "Osc");
+  const gridHint = document.querySelector("#optGridSectionHint");
+  if (gridHint) {
+    gridHint.textContent = alma
+      ? "ALMA_IU tarama aralıkları: Alma / Median / Percentile / RR / Swing / Reverse. Kutu açıkken Başlangıç → Adım → Bitiş taranır."
+      : "Taranacak aralıkları burada değiştirin: kutu açıkken Başlangıç → Adım → Bitiş taranır. Kapalıysa yalnız başlangıç değeri kullanılır.";
+  }
+  const hideAxis = ["ha_htf", "exit_mode", "max_same", "require_bar", "tp_pct", "sl_pct"];
+  hideAxis.forEach((key) => {
+    document.querySelectorAll(`[data-opt-axis='${key}']`).forEach((el) => {
       if (alma) el.hidden = true;
-      else if (!sel.includes("tp_pct") && !sel.includes("sl_pct")) el.hidden = false;
+      else if (key !== "tp_pct" && key !== "sl_pct") el.hidden = false;
+    });
+    document.querySelectorAll(`[data-opt-ref='${key}']`).forEach((el) => {
+      el.hidden = !!alma;
     });
   });
   if (!alma) syncOptExitFields();
@@ -1008,6 +1016,17 @@ function syncOptStrategyUi() {
       setOptRange("optSwing", 2, 1, 4);
       const rev = document.querySelector("#optReverse");
       if (rev) rev.value = "false,true";
+      // Reference defaults for Pine script (Alma 24 / med 21 / RR 1 / swing 2).
+      const set = (id, val) => {
+        const el = document.querySelector(id);
+        if (el) el.value = val;
+      };
+      set("#optRefHaLen", 24);
+      set("#optRefHaLen2", 21);
+      set("#optRefOscLen", 21);
+      set("#optRefRr", 1);
+      set("#optRefSwing", 2);
+      set("#optRefReverse", "false");
       applyOptFlags({
         ha_len: true,
         ha_len2: true,
