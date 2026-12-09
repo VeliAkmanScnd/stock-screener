@@ -1,8 +1,9 @@
-"""Performans VIOP: track every VIOP signal that went out on Telegram.
+"""Performans VIOP: track every VIOP signal from scheduled/alarm scans.
 
-A signal is recorded when its Telegram card is sent. An hourly job (Istanbul
-09:00-19:00, Mon-Fri) walks the 15m bars since the signal and works out the
-best move in the signal's direction, and whether TP or SL was touched first.
+A signal is recorded when the alarm produces it (Telegram başarılı olsun olmasın).
+An hourly job (Istanbul 09:00-19:00, Mon-Fri) walks the 15m bars since the
+signal and works out the best move in the signal's direction, and whether TP
+or SL was touched first.
 """
 
 from __future__ import annotations
@@ -222,6 +223,7 @@ def record_viop_signals(
 ) -> int:
     """Store the VIOP signals in ``results``. Returns how many rows were added.
 
+    Called when the alarm produces a signal — Telegram delivery is not required.
     ``status="notification"`` records a signal that was not opened (already in a
     position). Those rows are closed immediately and are not tracked for TP/SL.
     Safe to call twice for the same signal: a bar is stored once per
