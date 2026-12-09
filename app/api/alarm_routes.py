@@ -6,7 +6,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -152,6 +152,30 @@ def export_alarms_xlsx(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/import-swing-excel")
+def import_swing_excel(
+    dry_run: bool = Query(False, description="True ise yazmadan raporla"),
+    folder: str | None = Query(
+        None,
+        description="Excel klasörü; boşsa storage/swing_opt_excels veya SWING_OPT_EXCEL_DIR",
+    ),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Boyalı Swing Opt satırından işlem adedi + başarı oranını tekil alarmlara yazar."""
+    from app.services.swing_excel_import import import_swing_excels_to_alarms
+
+    result = import_swing_excels_to_alarms(
+        db,
+        user_id=int(user.id),
+        folder=folder,
+        dry_run=dry_run,
+    )
+    if not result.get("ok"):
+        raise HTTPException(400, result.get("error") or "Import başarısız")
+    return result
 
 
 @router.get("/{alarm_id}")

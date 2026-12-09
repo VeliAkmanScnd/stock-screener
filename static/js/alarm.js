@@ -562,11 +562,59 @@ async function bulkApplyAlarmTelegram() {
   }
 }
 
+function alarmSwingImportStatus(msg, kind) {
+  const el = document.querySelector("#alarmSwingImportStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("ok", kind === "ok");
+  el.classList.toggle("error", kind === "error");
+}
+
+async function importSwingExcelToAlarms() {
+  const ok = confirm(
+    "storage/swing_opt_excels klasöründeki boyalı Swing satırlarından işlem adedi + başarı oranını tekil alarmlara yazayım mı?\n\nÇoklu boya / çoklu alarm / aynı payda birden fazla dosya manuel kalır.",
+  );
+  if (!ok) return;
+  const btn = document.querySelector("#btnAlarmImportSwing");
+  if (btn) btn.disabled = true;
+  alarmSwingImportStatus("Swing Excel aktarılıyor…");
+  try {
+    const res = await apiFetch("/api/alarms/import-swing-excel", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Aktarım başarısız");
+    const manual =
+      (data.manual_multi_color?.length || 0) +
+      (data.manual_multi_file?.length || 0) +
+      (data.manual_multi_alarm?.length || 0) +
+      (data.manual_no_alarm?.length || 0) +
+      (data.manual_empty?.length || 0);
+    alarmSwingImportStatus(
+      `Güncellendi: ${data.updated_count ?? 0} alarm · manuel bırakılan: ${manual}`,
+      "ok",
+    );
+    await loadAlarmList();
+    if (manual > 0) {
+      console.info("Swing Excel manuel bırakılanlar", {
+        multi_color: data.manual_multi_color,
+        multi_file: data.manual_multi_file,
+        multi_alarm: data.manual_multi_alarm,
+        no_alarm: data.manual_no_alarm,
+        empty: data.manual_empty,
+      });
+    }
+  } catch (err) {
+    alarmSwingImportStatus(err.message || "Aktarım başarısız", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function initAlarmPanel() {
   document.querySelector("#alarmForm")?.addEventListener("submit", saveAlarm);
   document.querySelector("#btnAlarmNew")?.addEventListener("click", resetAlarmForm);
   document.querySelector("#btnAlarmRunNow")?.addEventListener("click", () => runAlarm());
   document.querySelector("#btnAlarmExportExcel")?.addEventListener("click", exportAlarmsExcel);
+  document.querySelector("#btnAlarmImportSwing")?.addEventListener("click", importSwingExcelToAlarms);
   document.querySelector("#btnAlarmBulkTelegram")?.addEventListener("click", bulkApplyAlarmTelegram);
   document.querySelector("#alarmPine")?.addEventListener("change", (e) => {
     loadAlarmPineParams(e.target.value, {});
