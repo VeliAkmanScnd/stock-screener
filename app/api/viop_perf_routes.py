@@ -13,6 +13,7 @@ from app.database import User, ViopSignal, get_db
 from app.services.viop_perf import (
     OUTCOME_FILTERS,
     backfill_level_modes,
+    backfill_missed_telegram_signals,
     reclassify_stacked_signals,
     filter_views,
     in_check_window,
@@ -120,6 +121,24 @@ def refresh_viop_signals(_user: User = Depends(get_current_user_light)):
             detail="Seans dışı: kontrol yalnızca hafta içi 09:00–19:00 (İstanbul) arasında yapılır.",
         )
     return update_open_signals()
+
+
+@router.post("/backfill-missed")
+def backfill_missed_viop_signals(
+    days: int = Query(45, ge=1, le=365),
+    _user: User = Depends(get_current_user),
+):
+    """Özet’te TG’ye gitmeyen VIOP eşleşmelerini Performans VIOP tablosuna yazar."""
+    stats = backfill_missed_telegram_signals(days=days)
+    if stats.get("error"):
+        raise HTTPException(500, stats["error"])
+    if in_check_window() and stats.get("added"):
+        try:
+            price = update_open_signals()
+            stats["price_update"] = price
+        except Exception as exc:
+            stats["price_update_error"] = str(exc)
+    return stats
 
 
 @router.delete("/{signal_id}")

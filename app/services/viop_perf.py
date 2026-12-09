@@ -304,6 +304,137 @@ def record_viop_signals(
         db.close()
 
 
+def _payload_telegram_count(payload: dict[str, Any], hit_count: int) -> int:
+    if "telegram_sent_count" in payload:
+        try:
+            return max(0, int(payload.get("telegram_sent_count") or 0))
+        except (TypeError, ValueError):
+            return 0
+    if payload.get("telegram_sent") and hit_count > 0:
+        return 1
+    return 0
+
+
+def backfill_missed_telegram_signals(*, days: int | None = 45) -> dict[str, Any]:
+    """Özet’te görünen ama Telegram’a gitmeyen VIOP sinyallerini tabloya yaz.
+
+    ScanRun sonuçlarından okur; aynı bar_key zaten varsa atlar. Stacked
+    sinyaller sonrasında notification’a çekilir.
+    """
+    from app.database import ScanRun, ScheduledScan
+    from app.services.telegram_service import _is_viop_scan
+
+    db = SessionLocal()
+    stats = {
+        "runs_scanned": 0,
+        "runs_missed": 0,
+        "added": 0,
+        "reclassified": 0,
+        "error": None,
+    }
+    try:
+        q = (
+            db.query(ScanRun)
+            .filter(
+                ScanRun.match_count > 0,
+                ScanRun.status.notin_(("error", "running")),
+            )
+            .order_by(ScanRun.started_at.asc(), ScanRun.id.asc())
+        )
+        if days and days > 0:
+            cutoff = datetime.utcnow() - timedelta(days=int(days))
+            q = q.filter(ScanRun.started_at >= cutoff)
+        runs = q.all()
+        stats["runs_scanned"] = len(runs)
+        if not runs:
+            return stats
+
+        scan_ids = {int(r.scheduled_scan_id) for r in runs if r.scheduled_scan_id}
+        scans = {
+            int(s.id): s
+            for s in db.query(ScheduledScan).filter(ScheduledScan.id.in_(scan_ids)).all()
+        }
+
+        for run in runs:
+            try:
+                payload = json.loads(run.results_json or "{}")
+            except json.JSONDecodeError:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            results = payload.get("results")
+            if not isinstance(results, list) or not results:
+                continue
+            hit_count = len(results)
+            if _payload_telegram_count(payload, hit_count) > 0:
+                continue
+            sched = scans.get(int(run.scheduled_scan_id)) if run.scheduled_scan_id else None
+            if sched is None:
+                continue
+            try:
+                config = json.loads(sched.config_json or "{}")
+            except json.JSONDecodeError:
+                config = {}
+            if not isinstance(config, dict):
+                config = {}
+            universe = str(payload.get("universe") or config.get("universe") or "")
+            custom = payload.get("custom_source_universe")
+            if custom is None:
+                custom = config.get("custom_source_universe")
+            timeframe = str(payload.get("timeframe") or config.get("timeframe") or CHECK_TIMEFRAME)
+            if not _is_viop_scan(universe, custom, results):
+                continue
+            stats["runs_missed"] += 1
+            added = record_viop_signals(
+                scheduled_scan_id=int(sched.id),
+                user_id=int(sched.user_id),
+                source_label=str(sched.name or ""),
+                timeframe=timeframe,
+                universe=universe,
+                custom_source_universe=custom,
+                results=results,
+                success_pct=config.get("success_pct"),
+                level_mode=level_mode_from_config(config),
+            )
+            stats["added"] += int(added or 0)
+
+        # record_viop_signals başka session’da commit eder; burada yeniden oku.
+        db.expire_all()
+        stats["reclassified"] = int(reclassify_stacked_signals(db) or 0)
+        return stats
+    except Exception as exc:
+        logger.exception("VIOP missed-TG backfill başarısız")
+        stats["error"] = str(exc)
+        return stats
+    finally:
+        db.close()
+
+
+_MISSED_TG_BACKFILL_MARKER = "viop_missed_tg_backfill_v1.done"
+
+
+def run_missed_tg_backfill_once() -> None:
+    """Deploy sonrası bir kez: TG’ye gitmeyen VIOP sinyallerini Performans VIOP’a yaz."""
+    from app.config import STORAGE_DIR
+
+    marker = STORAGE_DIR / _MISSED_TG_BACKFILL_MARKER
+    if marker.exists():
+        return
+    stats = backfill_missed_telegram_signals(days=60)
+    logger.info("VIOP missed-TG backfill: %s", stats)
+    if not stats.get("error"):
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(datetime.now().isoformat(), encoding="utf-8")
+        except OSError:
+            logger.exception("VIOP missed-TG backfill işareti yazılamadı")
+        if in_check_window():
+            try:
+                update_open_signals()
+            except Exception:
+                logger.exception("VIOP missed-TG sonrası fiyat güncellemesi atlandı")
+
+
 # ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------

@@ -66,9 +66,10 @@ def _refresh_viop_contracts_job() -> None:
 
 def _viop_perf_start_fix() -> None:
     try:
-        from app.services.viop_perf import run_start_fix_once
+        from app.services.viop_perf import run_missed_tg_backfill_once, run_start_fix_once
 
         run_start_fix_once()
+        run_missed_tg_backfill_once()
     except Exception:
         logger.exception("VIOP performans başlangıç düzeltmesi çalışmadı")
 

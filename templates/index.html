@@ -472,11 +472,12 @@
         <div class="track-list-head">
           <div>
             <h2>Performans VIOP</h2>
-            <p class="hint">Telegram’a giden her VIOP sinyali buraya eklenir. Açık pozisyon varken aynı yönde gelen ikinci sinyal ve reverse kapalıyken gelen ters sinyal pozisyon açmaz; bildirim olarak gider ve başarı oranına girmez. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. Stop % stop olunca girişe göre kaybı gösterir.</p>
+            <p class="hint">Alarm VIOP sinyalleri buraya eklenir (Telegram’a gitmese de). Açık pozisyon varken aynı yönde gelen ikinci sinyal ve reverse kapalıyken gelen ters sinyal pozisyon açmaz; bildirim olarak gider ve başarı oranına girmez. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. Stop % stop olunca girişe göre kaybı gösterir.</p>
           </div>
           <div class="track-list-actions">
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfClear">Filtreyi temizle</button>
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfExport" title="Tabloda görünen satırları Excel olarak indir">Excel indir</button>
+            <button type="button" class="btn secondary btn-sm" id="btnViopPerfBackfill" title="Özet’te görünen ama Telegram’a gitmeyen VIOP sinyallerini tabloya ekle">TG gitmeyenleri ekle</button>
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfReload">Yenile</button>
             <button type="button" class="btn primary btn-sm" id="btnViopPerfRefresh" title="Açık sinyalleri şimdi kontrol et (yalnızca 09:00–19:00)">Fiyatları güncelle</button>
           </div>
@@ -1624,7 +1625,7 @@
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
-  <script src="/static/js/perf_viop.js?v=8"></script>
+  <script src="/static/js/perf_viop.js?v=9"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=8"></script>
   <script src="/static/js/optimize.js?v=45"></script>

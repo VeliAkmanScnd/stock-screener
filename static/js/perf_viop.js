@@ -236,6 +236,29 @@ async function refreshViopPerfPrices() {
   }
 }
 
+async function backfillMissedViopTelegram() {
+  const btn = document.querySelector("#btnViopPerfBackfill");
+  if (btn) btn.disabled = true;
+  viopPerfStatus("TG’ye gitmeyen sinyaller ekleniyor…");
+  try {
+    const res = await apiFetch("/api/viop-perf/backfill-missed?days=60", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      viopPerfStatus(data.detail || "Backfill başarısız", "error");
+      return;
+    }
+    await loadViopPerf();
+    viopPerfStatus(
+      `Eklendi: ${data.added ?? 0} sinyal (${data.runs_missed ?? 0} tarama, ${data.reclassified ?? 0} bildirim).`,
+      "ok"
+    );
+  } catch (err) {
+    viopPerfStatus(err.message || "Backfill başarısız", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function deleteViopPerfRow(id) {
   if (!confirm("Bu sinyal tablodan silinsin mi?")) return;
   const res = await apiFetch(`/api/viop-perf/${id}`, { method: "DELETE" });
@@ -281,6 +304,7 @@ function initViopPerfPanel() {
   }
   document.querySelector("#btnViopPerfClear")?.addEventListener("click", clearViopPerfFilters);
   document.querySelector("#btnViopPerfExport")?.addEventListener("click", exportViopPerfExcel);
+  document.querySelector("#btnViopPerfBackfill")?.addEventListener("click", backfillMissedViopTelegram);
   document.querySelector("#btnViopPerfReload")?.addEventListener("click", loadViopPerf);
   document.querySelector("#btnViopPerfRefresh")?.addEventListener("click", refreshViopPerfPrices);
   document.querySelector("#viopPerfBody")?.addEventListener("click", (e) => {
