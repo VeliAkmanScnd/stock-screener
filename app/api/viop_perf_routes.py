@@ -113,14 +113,17 @@ def export_viop_signals(
 
 
 @router.post("/refresh")
-def refresh_viop_signals(_user: User = Depends(get_current_user_light)):
-    """Re-check open signals now. Outside 09:00-19:00 Istanbul nothing is checked."""
-    if not in_check_window():
+def refresh_viop_signals(
+    force: bool = Query(True, description="Seans penceresini yok say (manuel tıklama)"),
+    _user: User = Depends(get_current_user_light),
+):
+    """Açık sinyallerin fiyat / max değişim / TP-SL durumunu şimdi hesapla."""
+    if not force and not in_check_window():
         raise HTTPException(
             status_code=409,
             detail="Seans dışı: kontrol yalnızca hafta içi 09:00–19:00 (İstanbul) arasında yapılır.",
         )
-    return update_open_signals()
+    return update_open_signals(force=True if force else False)
 
 
 @router.post("/backfill-missed")
@@ -132,12 +135,10 @@ def backfill_missed_viop_signals(
     stats = backfill_missed_telegram_signals(days=days)
     if stats.get("error"):
         raise HTTPException(500, stats["error"])
-    if in_check_window() and stats.get("added"):
-        try:
-            price = update_open_signals()
-            stats["price_update"] = price
-        except Exception as exc:
-            stats["price_update_error"] = str(exc)
+    try:
+        stats["price_update"] = update_open_signals(force=True)
+    except Exception as exc:
+        stats["price_update_error"] = str(exc)
     return stats
 
 

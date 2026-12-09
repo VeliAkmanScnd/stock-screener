@@ -428,11 +428,31 @@ def run_missed_tg_backfill_once() -> None:
             marker.write_text(datetime.now().isoformat(), encoding="utf-8")
         except OSError:
             logger.exception("VIOP missed-TG backfill işareti yazılamadı")
-        if in_check_window():
-            try:
-                update_open_signals()
-            except Exception:
-                logger.exception("VIOP missed-TG sonrası fiyat güncellemesi atlandı")
+        try:
+            price_stats = update_open_signals(force=True)
+            logger.info("VIOP missed-TG sonrası fiyat: %s", price_stats)
+        except Exception:
+            logger.exception("VIOP missed-TG sonrası fiyat güncellemesi atlandı")
+
+
+_BACKFILL_PRICE_MARKER = "viop_backfill_price_refresh_v1.done"
+
+
+def run_backfill_price_refresh_once() -> None:
+    """One-shot: recompute current/max-change for open rows after sent_time fix."""
+    from app.config import STORAGE_DIR
+
+    marker = STORAGE_DIR / _BACKFILL_PRICE_MARKER
+    if marker.exists():
+        return
+    stats = update_open_signals(force=True)
+    logger.info("VIOP backfill fiyat yenileme: %s", stats)
+    if not stats.get("error"):
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(datetime.now().isoformat(), encoding="utf-8")
+        except OSError:
+            logger.exception("VIOP backfill fiyat işareti yazılamadı")
 
 
 # ---------------------------------------------------------------------------
@@ -447,13 +467,22 @@ ENTRY_GRACE = timedelta(minutes=3)
 
 
 def sent_time(sig: ViopSignal) -> datetime | None:
-    """When the card went out, as naive Istanbul time (``created_at`` is UTC)."""
+    """When the card went out, as naive Istanbul time (``created_at`` is UTC).
+
+    Backfill / delayed inserts write the row long after the signal bar. For those
+    we track from ``signal_at``, otherwise max-change/TP/SL would start from the
+    insert day and look empty.
+    """
     created = sig.created_at
     if created is None:
         return None
     if created.tzinfo is None:
         created = created.replace(tzinfo=ZoneInfo("UTC"))
-    return created.astimezone(ISTANBUL).replace(tzinfo=None)
+    sent = created.astimezone(ISTANBUL).replace(tzinfo=None)
+    signal_at = sig.signal_at
+    if signal_at is not None and sent > signal_at + timedelta(hours=1):
+        return signal_at
+    return sent
 
 
 def first_tracked_bar(
