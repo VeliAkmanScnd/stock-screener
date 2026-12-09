@@ -134,11 +134,36 @@ def _api_url(method: str, token: str | None = None) -> str:
     return f"{_TG_API}/bot{_bot_token(token)}/{method}"
 
 
+class TelegramApiError(RuntimeError):
+    """Telegram Bot API error; may carry migrate_to_chat_id after a group→supergroup upgrade."""
+
+    def __init__(self, message: str, *, migrate_to_chat_id: int | None = None):
+        super().__init__(message)
+        self.migrate_to_chat_id = migrate_to_chat_id
+
+
+def _migrate_chat_id(data: dict) -> int | None:
+    params = data.get("parameters") if isinstance(data, dict) else None
+    if not isinstance(params, dict):
+        return None
+    raw = params.get("migrate_to_chat_id")
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _raise_if_failed(data: dict, context: str) -> None:
     if data.get("ok"):
         return
-    desc = data.get("description") or data.get("error_code") or "Telegram API hatası"
-    raise RuntimeError(f"{context}: {desc}")
+    desc = str(data.get("description") or data.get("error_code") or "Telegram API hatası")
+    migrate = _migrate_chat_id(data)
+    if migrate is not None:
+        desc = (
+            f"{desc} — grup süpergruba yükselmiş. Yeni chat id: {migrate}. "
+            "VPS .env TELEGRAM_CHAT_ID ve alarm/tarama Telegram alanını buna güncelleyin."
+        )
+    raise TelegramApiError(f"{context}: {desc}", migrate_to_chat_id=migrate)
 
 
 def _post(
@@ -160,6 +185,35 @@ def _post(
         return payload
 
 
+def _post_with_chat_migration(
+    method: str,
+    *,
+    chat_id: str,
+    json: dict | None = None,
+    data: dict | None = None,
+    files=None,
+    bot_token: str | None = None,
+) -> dict:
+    """Post once; if Telegram says the group migrated, retry with the new chat id."""
+    try:
+        return _post(method, json=json, data=data, files=files, bot_token=bot_token)
+    except TelegramApiError as exc:
+        new_id = exc.migrate_to_chat_id
+        if new_id is None or str(new_id) == str(chat_id):
+            raise
+        logger.warning(
+            "Telegram chat migrated %s → %s; retrying %s once. Update TELEGRAM_CHAT_ID / alarm chat.",
+            chat_id,
+            new_id,
+            method,
+        )
+        if json is not None:
+            json = {**json, "chat_id": str(new_id)}
+        if data is not None:
+            data = {**data, "chat_id": str(new_id)}
+        return _post(method, json=json, data=data, files=files, bot_token=bot_token)
+
+
 def send_telegram_text(
     chat_id: str, text: str, *, parse_mode: str | None = "HTML", bot_token: str | None = None
 ) -> None:
@@ -170,7 +224,7 @@ def send_telegram_text(
     }
     if parse_mode:
         payload["parse_mode"] = parse_mode
-    _post("sendMessage", json=payload, bot_token=bot_token)
+    _post_with_chat_migration("sendMessage", chat_id=chat_id, json=payload, bot_token=bot_token)
 
 
 def send_telegram_document(
@@ -187,7 +241,9 @@ def send_telegram_document(
     data: dict[str, str] = {"chat_id": str(chat_id)}
     if caption:
         data["caption"] = caption[:1024]
-    _post("sendDocument", data=data, files=files, bot_token=bot_token)
+    _post_with_chat_migration(
+        "sendDocument", chat_id=str(chat_id), data=data, files=files, bot_token=bot_token
+    )
 
 
 def _tr_price(value: float, digits: int = 2) -> str:
