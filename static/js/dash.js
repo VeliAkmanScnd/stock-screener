@@ -243,8 +243,12 @@ function dashTgStatus(row) {
   const t = String(row?.telegram || "none");
   if (t === "sent") return '<span class="status-pill ok">gitti</span>';
   if (t === "missed") {
-    const err = row.telegram_error ? ` title="${dashEsc(row.telegram_error)}"` : "";
-    return `<span class="status-pill err"${err}>gitmedi</span>`;
+    const errText = String(row.telegram_error || "").trim();
+    const tip = errText ? ` title="${dashEsc(errText)}"` : "";
+    const detail = errText
+      ? `<span class="dash-muted dash-tg-err">${dashEsc(errText.length > 72 ? `${errText.slice(0, 72)}…` : errText)}</span>`
+      : `<span class="dash-muted dash-tg-err">Alarm → last_error / Telegram test</span>`;
+    return `<span class="status-pill err"${tip}>gitmedi</span> ${detail}`;
   }
   return "—";
 }

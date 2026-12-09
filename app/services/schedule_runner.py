@@ -582,6 +582,8 @@ def _execute_scheduled_scan(
                 or (getattr(sched, "telegram_bot_token", None) or "").strip()
             )
 
+        early_tg_errors: list[str] = []
+
         def _send_notice(item: dict, direction: str, conflict: str) -> bool:
             """Tell Telegram the signal was skipped, and store it as a notification."""
             from app.services.telegram_service import send_telegram_viop_notice
@@ -599,10 +601,12 @@ def _execute_scheduled_scan(
                     extra_chat_ids=getattr(sched, "telegram_to", None),
                     bot_token=getattr(sched, "telegram_bot_token", None),
                 )
-            except Exception:
+            except Exception as exc:
                 logger.exception("VIOP bildirim gönderilemedi: %s %s", item.get("symbol"), direction)
+                early_tg_errors.append(f"telegram bildirim ({conflict}): {exc}")
                 return False
             if not sent:
+                early_tg_errors.append(f"telegram bildirim ({conflict}): mesaj üretilmedi")
                 return False
             record_viop_signals(
                 scheduled_scan_id=int(sched.id),
@@ -632,7 +636,10 @@ def _execute_scheduled_scan(
                 return
             if repeat_prices.get((symbol, direction)) == price:
                 return
-            if not notify_telegram or not _telegram_ready():
+            if not notify_telegram:
+                return
+            if not _telegram_ready():
+                early_tg_errors.append("telegram: bot token / chat id yok (.env veya alarm)")
                 return
             conflict = _viop_conflict(item, direction)
             if conflict in ("same", "blocked"):
@@ -653,8 +660,9 @@ def _execute_scheduled_scan(
                     bot_token=getattr(sched, "telegram_bot_token", None),
                     **alarm_success,
                 )
-            except Exception:
+            except Exception as exc:
                 logger.exception("Early telegram failed for %s", symbol)
+                early_tg_errors.append(f"telegram: {exc}")
                 return
             streamed.add(key)
             if conflict == "flip":
@@ -780,6 +788,8 @@ def _execute_scheduled_scan(
         telegram_sent = bool(streamed)
         telegram_sent_count = len(streamed)
         notify_telegram = bool(getattr(sched, "notify_telegram", True))
+        if early_tg_errors:
+            notify_errors.extend(early_tg_errors)
         pending_results = []
         pending_notices: list[tuple[dict, str, str]] = []
         for item in list(payload.get("results") or []):
@@ -796,11 +806,12 @@ def _execute_scheduled_scan(
                 continue
             item["_viop_conflict"] = conflict
             pending_results.append(item)
-        if notify_telegram and pending_results and (
+        tg_creds_ok = (
             telegram_configured()
             or (getattr(sched, "telegram_to", None) or "").strip()
             or (getattr(sched, "telegram_bot_token", None) or "").strip()
-        ):
+        )
+        if notify_telegram and pending_results and tg_creds_ok:
             try:
                 sent = send_telegram_scan_result(
                     name=sched.name,
@@ -837,8 +848,14 @@ def _execute_scheduled_scan(
             except Exception as exc:
                 notify_errors.append(f"telegram: {exc}")
                 logger.exception("Telegram failed for schedule %s", scheduled_id)
+        elif notify_telegram and pending_results and not tg_creds_ok:
+            notify_errors.append("telegram: bot token / chat id yok (.env veya alarm kaydı)")
 
-        if notify_telegram and pending_notices and _telegram_ready():
+        if notify_telegram and pending_notices and (
+            _telegram_ready()
+            or (getattr(sched, "telegram_to", None) or "").strip()
+            or (getattr(sched, "telegram_bot_token", None) or "").strip()
+        ):
             for item, direction, conflict in pending_notices:
                 symbol = str(item.get("symbol") or "").strip().upper()
                 price = _price_key(item.get("price"))
@@ -849,7 +866,7 @@ def _execute_scheduled_scan(
                     telegram_sent_count += 1
                     telegram_sent = True
 
-        notify_error = " | ".join(notify_errors) if notify_errors else None
+        notify_error = " | ".join(dict.fromkeys(notify_errors)) if notify_errors else None
         run_row.finished_at = _utc_now_naive()
         run_row.status = "success"
         run_row.match_count = match_count
