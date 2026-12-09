@@ -467,6 +467,117 @@ def test_schedule_email(
         raise HTTPException(500, str(exc)) from exc
     return {"ok": True, "message": "Test e-postası gönderildi."}
 
+class BulkTelegramChatBody(BaseModel):
+    telegram_to: str = Field(min_length=1, max_length=64)
+    """New chat id applied in bulk (e.g. -100…)."""
+    mode: str = "filled"
+    """filled=only rows with telegram_to set; all=every scan; replace=only from_chat_id matches."""
+    from_chat_id: str | None = None
+
+    @field_validator("telegram_to")
+    @classmethod
+    def validate_bulk_telegram_to(cls, value: str) -> str:
+        normalized = normalize_telegram_storage(value)
+        if not normalized:
+            raise ValueError("Geçerli bir Telegram chat id girin (örn. -1006058326623).")
+        return normalized
+
+    @field_validator("from_chat_id")
+    @classmethod
+    def validate_from_chat(cls, value: str | None) -> str | None:
+        if value is None or not str(value).strip():
+            return None
+        normalized = normalize_telegram_storage(value)
+        if not normalized:
+            raise ValueError("from_chat_id geçersiz.")
+        return normalized
+
+    @field_validator("mode")
+    @classmethod
+    def validate_mode(cls, value: str) -> str:
+        mode = str(value or "filled").strip().lower()
+        if mode not in ("filled", "all", "replace"):
+            raise ValueError("mode: filled | all | replace")
+        return mode
+
+
+@router.post("/bulk-telegram-chat")
+def bulk_telegram_chat(
+    body: BulkTelegramChatBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Set telegram_to on many scheduled scans / alarms in one shot."""
+    q = db.query(ScheduledScan)
+    if user.role != "admin":
+        q = q.filter(ScheduledScan.user_id == user.id)
+    rows = q.all()
+    new_id = body.telegram_to
+    from_id = body.from_chat_id
+    updated = 0
+    skipped = 0
+    for row in rows:
+        current = normalize_telegram_storage(getattr(row, "telegram_to", None) or "")
+        if body.mode == "all":
+            if current == new_id:
+                skipped += 1
+                continue
+            row.telegram_to = new_id
+            updated += 1
+            continue
+        if body.mode == "replace":
+            if not from_id:
+                raise HTTPException(400, "replace modunda from_chat_id gerekli.")
+            if not current:
+                skipped += 1
+                continue
+            ids = [p.strip() for p in current.split(",") if p.strip()]
+            if from_id not in ids:
+                skipped += 1
+                continue
+            row.telegram_to = ", ".join(new_id if x == from_id else x for x in ids)
+            updated += 1
+            continue
+        # filled: only rows that already store a chat id
+        if not current:
+            skipped += 1
+            continue
+        if current == new_id:
+            skipped += 1
+            continue
+        row.telegram_to = new_id
+        updated += 1
+    # Cuma rapor meta (tek satır) — doluysa aynı gruba çek
+    review_updated = False
+    try:
+        from app.database import OptimizeReviewMeta
+
+        meta = db.query(OptimizeReviewMeta).filter(OptimizeReviewMeta.id == 1).first()
+        if meta and (meta.telegram_to or "").strip():
+            cur = normalize_telegram_storage(meta.telegram_to)
+            if cur and cur != new_id and (body.mode != "replace" or from_id in (cur or "")):
+                if body.mode == "replace" and from_id:
+                    ids = [p.strip() for p in cur.split(",") if p.strip()]
+                    if from_id in ids:
+                        meta.telegram_to = ", ".join(new_id if x == from_id else x for x in ids)
+                        review_updated = True
+                else:
+                    meta.telegram_to = new_id
+                    review_updated = True
+    except Exception:
+        pass
+    db.commit()
+    return {
+        "ok": True,
+        "updated": updated,
+        "skipped": skipped,
+        "total": len(rows),
+        "telegram_to": new_id,
+        "review_meta_updated": review_updated,
+        "message": f"{updated} kayıt güncellendi (atlanan {skipped}). .env TELEGRAM_CHAT_ID’yi de aynı id yapmayı unutmayın.",
+    }
+
+
 class TestTelegramBody(BaseModel):
     chat_id: str | None = None
     bot_token: str | None = None

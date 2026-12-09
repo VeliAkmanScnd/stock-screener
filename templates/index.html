@@ -898,6 +898,19 @@
             <button type="button" class="btn secondary btn-sm" id="btnAlarmExportExcel" title="Tüm alarmları ve ayarlarını Excel olarak indir">Excel indir</button>
           </div>
         </div>
+        <div class="alarm-bulk-tg" id="alarmBulkTgBar">
+          <label class="field">
+            <span>Toplu Telegram chat id</span>
+            <div class="custom-list-save-row">
+              <input type="text" id="alarmBulkTelegram" placeholder="-1006058326623" autocomplete="off" />
+              <button type="button" class="btn secondary btn-sm" id="btnAlarmBulkTelegram" title="Chat id yazılı tüm alarm/taramalara uygula">
+                Toplu uygula
+              </button>
+            </div>
+            <span class="hint">Yalnızca içinde chat id kayıtlı olanları günceller. Boş olanlar .env kullanmaya devam eder. .env TELEGRAM_CHAT_ID’yi ayrıca güncelleyin.</span>
+          </label>
+          <p class="auth-status" id="alarmBulkTgStatus"></p>
+        </div>
         <div class="table-wrap">
           <table class="scheduled-scans-table">
             <thead>
@@ -1613,7 +1626,7 @@
   <script src="/static/js/perf.js?v=5"></script>
   <script src="/static/js/perf_viop.js?v=8"></script>
   <script src="/static/js/help.js?v=2"></script>
-  <script src="/static/js/alarm.js?v=7"></script>
+  <script src="/static/js/alarm.js?v=8"></script>
   <script src="/static/js/optimize.js?v=45"></script>
 </body>
 </html>

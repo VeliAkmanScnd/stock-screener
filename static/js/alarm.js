@@ -529,11 +529,45 @@ async function onAlarmTabShown() {
   await loadAlarmList();
 }
 
+function alarmBulkTgStatus(msg, kind) {
+  const el = document.querySelector("#alarmBulkTgStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("ok", kind === "ok");
+  el.classList.toggle("error", kind === "error");
+}
+
+async function bulkApplyAlarmTelegram() {
+  const chat = (document.querySelector("#alarmBulkTelegram")?.value || "").trim();
+  if (!chat) {
+    alarmBulkTgStatus("Yeni chat id girin.", "error");
+    return;
+  }
+  const ok = confirm(
+    `Chat id yazılı tüm alarm/tarama kayıtlarına şunu yazayım mı?\n\n${chat}\n\nBoş bırakılmışlar .env kullanmaya devam eder.`,
+  );
+  if (!ok) return;
+  alarmBulkTgStatus("Güncelleniyor…");
+  try {
+    const res = await apiFetch("/api/scheduled-scans/bulk-telegram-chat", {
+      method: "POST",
+      body: JSON.stringify({ telegram_to: chat, mode: "filled" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Toplu güncelleme başarısız");
+    alarmBulkTgStatus(data.message || `${data.updated || 0} kayıt güncellendi.`, "ok");
+    await loadAlarmList();
+  } catch (err) {
+    alarmBulkTgStatus(err.message || "Toplu güncelleme başarısız", "error");
+  }
+}
+
 function initAlarmPanel() {
   document.querySelector("#alarmForm")?.addEventListener("submit", saveAlarm);
   document.querySelector("#btnAlarmNew")?.addEventListener("click", resetAlarmForm);
   document.querySelector("#btnAlarmRunNow")?.addEventListener("click", () => runAlarm());
   document.querySelector("#btnAlarmExportExcel")?.addEventListener("click", exportAlarmsExcel);
+  document.querySelector("#btnAlarmBulkTelegram")?.addEventListener("click", bulkApplyAlarmTelegram);
   document.querySelector("#alarmPine")?.addEventListener("change", (e) => {
     loadAlarmPineParams(e.target.value, {});
   });
