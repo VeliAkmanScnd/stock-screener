@@ -1347,7 +1347,9 @@ def load_backtest_frame(symbol: str, timeframe: str, period: str, *, market: str
     if df is None or df.empty:
         raise RuntimeError(
             f"{display} için {timeframe} verisi alınamadı: TradingView bu periyotta "
-            "mum vermedi veya gelen mumların aralığı istenen periyotla uyuşmadı."
+            "mum vermedi veya gelen mumların aralığı istenen periyotla uyuşmadı. "
+            "NASDAQ hissesi için Piyasa = Hisse (NASDAQ) seçili olmalı "
+            "(aksi halde BIST sembolü gibi aranır)."
         )
     df = drop_unclosed_bar(df, timeframe, universe=universe)
     df = prepare_backtest_ohlcv(df)
@@ -1371,7 +1373,7 @@ def get_job_frame(job_id: str):
 def chart_bias_combo(body: dict[str, Any]) -> dict[str, Any]:
     from app.services.borsapy_client import is_borsapy_available, tradingview_auth_configured
     from app.services.fx_data import FX_BACKTEST_EXCHANGE
-    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol
+    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol, us_tv_exchange
 
     raw_symbol = str(body.get("symbol") or "").strip().upper()
     market = resolve_tester_market(raw_symbol, body.get("market"))
@@ -1404,6 +1406,8 @@ def chart_bias_combo(body: dict[str, Any]) -> dict[str, Any]:
     out["market"] = market
     if market == "fx":
         out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}"
+    elif market == "nasdaq":
+        out["tv_symbol"] = f"{us_tv_exchange(raw_symbol, 'nasdaq')}:{symbol}"
     out["period"] = period
     return out
 
@@ -1922,7 +1926,14 @@ def run_bias_optimize(
     seed = int(body.get("seed") or 42)
     sampling = str(plan.get("mode") or "full")
 
-    feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if market == "fx" else symbol
+    if market == "fx":
+        feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}"
+    elif market == "nasdaq":
+        from app.services.ticker_format import us_tv_exchange
+
+        feed_label = f"{us_tv_exchange(raw_symbol, 'nasdaq')}:{symbol}"
+    else:
+        feed_label = symbol
     if on_progress:
         on_progress("downloading", 0, 1, f"{feed_label} {timeframe} indiriliyor")
     if stopped():

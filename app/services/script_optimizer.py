@@ -336,7 +336,14 @@ def run_alma_iu_optimize(
         for vals in grid.values():
             space *= max(1, len(vals))
 
-    feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
+    if fx_mode:
+        feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}"
+    elif market == "nasdaq":
+        from app.services.ticker_format import us_tv_exchange
+
+        feed_label = f"{us_tv_exchange(raw_symbol, 'nasdaq')}:{symbol}"
+    else:
+        feed_label = symbol
     if on_progress:
         on_progress("downloading", 0, 1, f"{feed_label} {timeframe} indiriliyor")
     df = load_backtest_frame(symbol, timeframe, period, market=market)
@@ -698,7 +705,14 @@ def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
         )
         out["symbol"] = symbol
         out["market"] = market
-        out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if market == "fx" else symbol
+        if market == "fx":
+            out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}"
+        elif market == "nasdaq":
+            from app.services.ticker_format import us_tv_exchange
+
+            out["tv_symbol"] = f"{us_tv_exchange(raw_symbol, 'nasdaq')}:{symbol}"
+        else:
+            out["tv_symbol"] = symbol
         out["period"] = period
         return out
     return chart_bias_combo(body)

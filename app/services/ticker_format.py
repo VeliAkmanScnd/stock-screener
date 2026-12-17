@@ -89,7 +89,23 @@ def clean_bist_symbol(sym: str) -> str:
 
 
 def clean_us_symbol(sym: str) -> str:
-    return str(sym).strip().upper().replace(".", "-")
+    s = str(sym).strip().upper().replace(".", "-")
+    if ":" in s:
+        s = s.split(":", 1)[1]
+    return s
+
+
+def us_tv_exchange(sym: str, market: str | None = None) -> str:
+    """TradingView exchange for a US cash ticker (NASDAQ / NYSE)."""
+    s = str(sym or "").strip().upper()
+    if ":" in s:
+        ex = s.split(":", 1)[0].strip()
+        if ex in ("NASDAQ", "NYSE", "AMEX", "CBOE"):
+            return ex
+    key = (market or "").strip().lower()
+    if key == "nyse":
+        return "NYSE"
+    return "NASDAQ"
 
 
 def clean_binance_symbol(sym: str) -> str:

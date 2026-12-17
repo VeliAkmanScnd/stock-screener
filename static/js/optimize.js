@@ -1900,7 +1900,10 @@ function renderOptSymbolList() {
   if (list) {
     list.innerHTML = rows
       .map((r) => {
-        const label = r.tv_symbol && market === "fx" ? r.tv_symbol : `${r.ticker} ${r.name || ""}`;
+        const label =
+          r.tv_symbol && (market === "fx" || market === "nasdaq" || market === "bist")
+            ? r.tv_symbol
+            : `${r.ticker} ${r.name || ""}`;
         return `<option value="${optEsc(r.contract)}">${optEsc(label)}</option>`;
       })
       .join("");

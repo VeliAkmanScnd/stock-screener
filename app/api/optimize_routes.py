@@ -106,7 +106,7 @@ def _owned_preset(db: Session, preset_id: int, user: User) -> OptimizePreset:
 @router.get("/contracts")
 def optimize_contracts(_user: User = Depends(get_current_user_light)):
     from app.services.data_fetcher import get_bist_symbols, get_nasdaq_symbols
-    from app.services.ticker_format import clean_bist_symbol, clean_us_symbol
+    from app.services.ticker_format import clean_bist_symbol, clean_us_symbol, us_tv_exchange
 
     viop = [{**row, "market": "viop", "tv_symbol": row.get("contract", "")} for row in list_viop_pay_contracts()]
     fx = list_fx_tester_contracts()
@@ -121,7 +121,7 @@ def optimize_contracts(_user: User = Depends(get_current_user_light)):
                 "ticker": code,
                 "name": code,
                 "market": "bist",
-                "tv_symbol": code,
+                "tv_symbol": f"BIST:{code}",
             }
         )
     nasdaq = []
@@ -135,7 +135,7 @@ def optimize_contracts(_user: User = Depends(get_current_user_light)):
                 "ticker": code,
                 "name": code,
                 "market": "nasdaq",
-                "tv_symbol": code,
+                "tv_symbol": f"{us_tv_exchange(code, 'nasdaq')}:{code}",
             }
         )
     rows = viop + fx + bist + nasdaq

@@ -475,6 +475,30 @@ def _backtest_attempts(timeframe: str, want_days: int) -> list[tuple[str, str | 
     return [(timeframe, None)]
 
 
+def _backtest_tv_exchanges(market_key: str, raw_symbol: str) -> list[str]:
+    """TV exchange candidates. borsapy.download defaults to BIST — US must pass NASDAQ/NYSE."""
+    from app.services.ticker_format import us_tv_exchange
+
+    if market_key == "bist":
+        return ["BIST"]
+    if market_key == "nasdaq":
+        primary = us_tv_exchange(raw_symbol, "nasdaq")
+        out = [primary]
+        if primary != "NYSE":
+            out.append("NYSE")
+        return out
+    if market_key == "nyse":
+        return ["NYSE", "NASDAQ"]
+    if market_key in ("sp500", "us"):
+        primary = us_tv_exchange(raw_symbol, market_key)
+        out = [primary]
+        for alt in ("NASDAQ", "NYSE"):
+            if alt not in out:
+                out.append(alt)
+        return out
+    return ["BIST"]
+
+
 def fetch_ohlcv_one_backtest(
     symbol: str,
     timeframe: str,
@@ -487,6 +511,7 @@ def fetch_ohlcv_one_backtest(
         raise ImportError("borsapy yüklü değil — pip install borsapy")
 
     import borsapy as bp
+    from borsapy._providers.tradingview import get_tradingview_provider
 
     from app.services.fx_data import fetch_ohlcv_one_fx_backtest, is_fx_pair
     from app.services.ticker_format import clean_us_symbol, to_viop_continuous_symbol
@@ -518,6 +543,7 @@ def fetch_ohlcv_one_backtest(
     if not candidates:
         candidates.append(raw.upper())
 
+    exchanges = _backtest_tv_exchanges(market_key, raw)
     want_days = backtest_period_days(period)
     bp_period = _borsapy_backtest_period(period)
     attempts = _backtest_attempts(timeframe, want_days)
@@ -530,9 +556,33 @@ def fetch_ohlcv_one_backtest(
     last_error: Exception | None = None
     best: pd.DataFrame | None = None
     best_span = -1
+    use_exchange_kw = market_key in ("nasdaq", "nyse", "sp500", "us")
 
-    def _one_shot(ticker: str, interval: str, *, period_key: str | None = None, start_at=None, end_at=None):
-        kwargs: dict = {
+    def _one_shot(
+        ticker: str,
+        interval: str,
+        *,
+        period_key: str | None = None,
+        start_at=None,
+        end_at=None,
+        exchange: str = "BIST",
+    ):
+        # bp.download always resolves BIST:<ticker>. US cash needs an explicit exchange.
+        if use_exchange_kw or exchange != "BIST":
+            kwargs: dict = {
+                "symbol": ticker,
+                "interval": interval,
+                "exchange": exchange,
+            }
+            if start_at is not None:
+                kwargs["start"] = pd.Timestamp(start_at).to_pydatetime()
+                kwargs["end"] = pd.Timestamp(end_at or end).to_pydatetime()
+            else:
+                kwargs["period"] = period_key or bp_period
+            with _TV_SLOTS:
+                return get_tradingview_provider().get_history(**kwargs)
+
+        kwargs = {
             "tickers": [ticker],
             "interval": interval,
             "group_by": "ticker",
@@ -551,15 +601,17 @@ def fetch_ohlcv_one_backtest(
             frame = next(iter(frames.values()))
         return frame
 
-    def _chunked(ticker: str, interval: str):
+    def _chunked(ticker: str, interval: str, exchange: str):
         chunk_days = _CHUNK_CALENDAR_DAYS.get(interval, 0)
         if chunk_days <= 0 or want_days <= chunk_days:
-            return _one_shot(ticker, interval, start_at=start, end_at=end)
+            return _one_shot(ticker, interval, start_at=start, end_at=end, exchange=exchange)
         parts: list[pd.DataFrame] = []
         oldest_seen: pd.Timestamp | None = None
         stagnant = 0
         for w_start, w_end in backtest_chunk_windows(start, end, chunk_days):
-            piece = _one_shot(ticker, interval, start_at=w_start, end_at=w_end)
+            piece = _one_shot(
+                ticker, interval, start_at=w_start, end_at=w_end, exchange=exchange
+            )
             if piece is None or piece.empty:
                 stagnant += 1
                 if parts and stagnant >= 2:
@@ -582,54 +634,59 @@ def fetch_ohlcv_one_backtest(
         merged = merge_ohlcv_parts(parts)
         if merged is not None:
             return merged
-        return _one_shot(ticker, interval, period_key=bp_period)
+        return _one_shot(ticker, interval, period_key=bp_period, exchange=exchange)
 
     for ticker in candidates:
-        for interval, resample_rule in attempts:
-            try:
-                if resample_rule:
-                    # 1m history is short per call, so page it like the native intervals.
-                    if interval == "1m":
-                        frame = _chunked(ticker, interval)
+        for exchange in exchanges:
+            for interval, resample_rule in attempts:
+                try:
+                    if resample_rule:
+                        # 1m history is short per call, so page it like the native intervals.
+                        if interval == "1m":
+                            frame = _chunked(ticker, interval, exchange)
+                        else:
+                            frame = _one_shot(
+                                ticker, interval, period_key=bp_period, exchange=exchange
+                            )
+                        if frame is not None:
+                            frame = _resample_ohlcv(frame, resample_rule, asof=asof)
                     else:
-                        frame = _one_shot(ticker, interval, period_key=bp_period)
-                    if frame is not None:
-                        frame = _resample_ohlcv(frame, resample_rule, asof=asof)
-                else:
-                    frame = _chunked(ticker, interval)
-                norm = _normalize_frame(frame) if frame is not None else None
-                if norm is None or len(norm) < 30:
-                    continue
-                from app.services.bar_close import bar_spacing_matches, median_bar_seconds
+                        frame = _chunked(ticker, interval, exchange)
+                    norm = _normalize_frame(frame) if frame is not None else None
+                    if norm is None or len(norm) < 30:
+                        continue
+                    from app.services.bar_close import bar_spacing_matches, median_bar_seconds
 
-                if not bar_spacing_matches(norm.index, timeframe):
+                    if not bar_spacing_matches(norm.index, timeframe):
+                        logger.warning(
+                            "backtest %s:%s %s: %s bar aralığı %s sn, istenen %s değil; atlandı",
+                            exchange,
+                            ticker,
+                            timeframe,
+                            interval,
+                            round(median_bar_seconds(norm.index) or 0),
+                            timeframe,
+                        )
+                        continue
+                    span = _frame_span_days(norm)
+                    # Short windows: keep 5m-resampled bars when they cover the ask.
+                    if resample_rule and span >= min(want_days, 35):
+                        return norm
+                    if span > best_span:
+                        best = norm
+                        best_span = span
+                except Exception as exc:
+                    last_error = exc
                     logger.warning(
-                        "backtest %s %s: %s bar aralığı %s sn, istenen %s değil; atlandı",
+                        "backtest download %s:%s %s %s failed: %s",
+                        exchange,
                         ticker,
                         timeframe,
                         interval,
-                        round(median_bar_seconds(norm.index) or 0),
-                        timeframe,
+                        exc,
                     )
-                    continue
-                span = _frame_span_days(norm)
-                # Short windows: keep 5m-resampled bars when they cover the ask.
-                if resample_rule and span >= min(want_days, 35):
-                    return norm
-                if span > best_span:
-                    best = norm
-                    best_span = span
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    "backtest download %s %s %s failed: %s",
-                    ticker,
-                    timeframe,
-                    interval,
-                    exc,
-                )
-        if best is not None and best_span >= min(want_days, 35):
-            return best
+            if best is not None and best_span >= min(want_days, 35):
+                return best
     if best is not None:
         return best
     if last_error:
