@@ -6,7 +6,7 @@
   <title>TradeLABtr Stock Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=69" />
+  <link rel="stylesheet" href="/static/css/style.css?v=70" />
   <link rel="stylesheet" href="/static/css/auth.css?v=7" />
 </head>
 <body>
@@ -29,6 +29,7 @@
           <button type="button" class="app-tab" id="tabHisse">Hisse</button>
           <button type="button" class="app-tab" id="tabPerf">Performans</button>
           <button type="button" class="app-tab" id="tabPerfViop">Performans VIOP</button>
+          <button type="button" class="app-tab" id="tabPerfOverall">Overall Performans</button>
           <button type="button" class="app-tab" id="tabHelp">Yardım</button>
           <button type="button" class="app-tab" id="tabAdmin" hidden>Kullanıcılar</button>
         </div>
@@ -473,6 +474,10 @@
           <div>
             <h2>Performans VIOP</h2>
             <p class="hint">Alarm VIOP sinyalleri buraya eklenir (Telegram’a gitmese de). Açık pozisyon varken aynı yönde gelen ikinci sinyal ve reverse kapalıyken gelen ters sinyal pozisyon açmaz; bildirim olarak gider ve başarı oranına girmez. Fiyatlar hafta içi 09:00–19:00 (İstanbul) arasında her saat başı 15 dk mumlarla kontrol edilir. Satır rengi yalnızca karta yazılan TP veya stop fiyatına göredir. Stop % stop olunca girişe göre kaybı gösterir.</p>
+            <p class="viop-overall-link-wrap">
+              <a class="viop-overall-link" href="#overall-performans" id="linkViopOverall">Overall Performans →</a>
+              <span class="hint">Açık alarmların işlem / başarı oranları + TP·Stop özeti</span>
+            </p>
           </div>
           <div class="track-list-actions">
             <button type="button" class="btn secondary btn-sm" id="btnViopPerfClear">Filtreyi temizle</button>
@@ -563,6 +568,50 @@
             </thead>
             <tbody id="viopPerfBody">
               <tr class="empty"><td colspan="16">Henüz VIOP sinyali yok.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <main class="layout track-panel hidden" id="perfOverallPanel">
+      <section class="card">
+        <div class="track-list-head">
+          <div>
+            <h2>Overall Performans</h2>
+            <p class="hint">Yalnızca <b>açık</b> alarmlar. Alarmdaki işlem adedi / kayıtlı başarı + Performans VIOP’taki TP·Stop sonuçlarından güncel başarı oranı.</p>
+            <p class="viop-overall-link-wrap">
+              <a class="viop-overall-link" href="#perf-viop">← Performans VIOP</a>
+              <span class="hint">Doğrudan link: <code id="overallPerfPermalink">/#overall-performans</code></span>
+            </p>
+          </div>
+          <div class="track-list-actions">
+            <button type="button" class="btn secondary btn-sm" id="btnOverallPerfReload">Yenile</button>
+          </div>
+        </div>
+        <p class="auth-status" id="overallPerfStatus"></p>
+        <div class="overall-hero" id="overallPerfHero" aria-live="polite"></div>
+        <div class="overall-pies" id="overallPerfPies"></div>
+        <div class="table-wrap">
+          <table class="viop-perf-table overall-perf-table" id="overallPerfTable">
+            <thead>
+              <tr>
+                <th>Alarm</th>
+                <th>Pay</th>
+                <th>İşlem (hedef)</th>
+                <th>Kayıtlı başarı</th>
+                <th>TP</th>
+                <th>Stop</th>
+                <th>Açık</th>
+                <th>Kapanan</th>
+                <th>Kalan</th>
+                <th>Canlı başarı</th>
+                <th>Güncel başarı</th>
+                <th>Dağılım</th>
+              </tr>
+            </thead>
+            <tbody id="overallPerfBody">
+              <tr class="empty"><td colspan="12">Açık alarm yok.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1622,12 +1671,13 @@
     </div>
   </div>
 
-  <script src="/static/js/auth.js?v=15"></script>
+  <script src="/static/js/auth.js?v=16"></script>
   <script src="/static/js/dash.js?v=16"></script>
   <script src="/static/js/app.js?v=61"></script>
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
   <script src="/static/js/perf_viop.js?v=10"></script>
+  <script src="/static/js/perf_overall.js?v=1"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=9"></script>
   <script src="/static/js/optimize.js?v=45"></script>

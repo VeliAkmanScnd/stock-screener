@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth_deps import get_current_user, get_current_user_light
 from app.database import User, ViopSignal, get_db
+from app.services.viop_overall import build_overall_report
 from app.services.viop_perf import (
     OUTCOME_FILTERS,
     backfill_level_modes,
@@ -110,6 +111,15 @@ def export_viop_signals(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="performans-viop-{stamp}.xlsx"'},
     )
+
+
+@router.get("/overall")
+def overall_viop_performance(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Açık alarmlar + Performans VIOP TP/Stop sonuçları — Overall Performans raporu."""
+    return build_overall_report(db, user_id=int(user.id))
 
 
 @router.post("/refresh")
