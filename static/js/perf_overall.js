@@ -11,7 +11,6 @@ const OVERALL_FILTER_FIELDS = [
   ["slMin", "#overallFiltSlMin"],
   ["openMin", "#overallFiltOpenMin"],
   ["closedMin", "#overallFiltClosedMin"],
-  ["remainMin", "#overallFiltRemainMin"],
   ["liveMin", "#overallFiltLiveMin"],
   ["curMin", "#overallFiltCurMin"],
 ];
@@ -111,7 +110,6 @@ function filterOverallRows(rows) {
   const slMin = overallNum("#overallFiltSlMin");
   const openMin = overallNum("#overallFiltOpenMin");
   const closedMin = overallNum("#overallFiltClosedMin");
-  const remainMin = overallNum("#overallFiltRemainMin");
   const liveMin = overallNum("#overallFiltLiveMin");
   const curMin = overallNum("#overallFiltCurMin");
 
@@ -126,8 +124,6 @@ function filterOverallRows(rows) {
     if (slMin != null && Number(r.sl || 0) < slMin) return false;
     if (openMin != null && Number(r.open || 0) < openMin) return false;
     if (closedMin != null && Number(r.closed || 0) < closedMin) return false;
-    if (remainMin != null && (r.remaining_trades == null || Number(r.remaining_trades) < remainMin))
-      return false;
     if (liveMin != null && (r.live_success_pct == null || Number(r.live_success_pct) < liveMin))
       return false;
     if (curMin != null && (r.current_success_pct == null || Number(r.current_success_pct) < curMin))
@@ -140,7 +136,7 @@ function renderOverallTable(rows) {
   const body = document.querySelector("#overallPerfBody");
   if (!body) return;
   if (!rows.length) {
-    body.innerHTML = `<tr class="empty"><td colspan="12">Filtreye uyan açık alarm yok.</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="11">Filtreye uyan açık alarm yok.</td></tr>`;
     return;
   }
   body.innerHTML = rows
@@ -148,18 +144,17 @@ function renderOverallTable(rows) {
       const pays = (r.pays || []).join(", ") || "—";
       const curTitle =
         r.combined_trades != null
-          ? `Kayıtlı+canlı: ${r.combined_trades} işlem · ${r.combined_tp ?? 0} TP · ${r.combined_sl ?? 0} Stop`
+          ? `Backtest+canlı: ${r.combined_trades} işlem · ${r.combined_tp ?? 0} TP · ${r.combined_sl ?? 0} Stop`
           : "";
       return `<tr>
         <td>${overallEsc(r.alarm_name)}</td>
         <td>${overallEsc(pays)}</td>
-        <td>${r.trade_count == null ? "—" : r.trade_count}</td>
+        <td title="Backtest işlem adedi">${r.trade_count == null ? "—" : r.trade_count}</td>
         <td>${overallEsc(overallPct(r.baseline_success_pct))}</td>
         <td class="is-tp">${r.tp ?? 0}</td>
         <td class="is-sl">${r.sl ?? 0}</td>
         <td>${r.open ?? 0}</td>
         <td>${r.closed ?? 0}</td>
-        <td>${r.remaining_trades == null ? "—" : r.remaining_trades}</td>
         <td>${overallEsc(overallPct(r.live_success_pct))}</td>
         <td title="${overallEsc(curTitle)}"><strong>${overallEsc(overallPct(r.current_success_pct))}</strong></td>
         <td>${overallMiniPie(r.tp || 0, r.sl || 0, r.open || 0)}</td>

@@ -182,9 +182,6 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
                 "combined_trades": comb_n,
                 "live_success_pct": live,
                 "current_success_pct": current,
-                "remaining_trades": (
-                    max(0, int(trades) - closed) if trades is not None else None
-                ),
             }
         )
 
