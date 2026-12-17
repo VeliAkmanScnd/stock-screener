@@ -479,6 +479,8 @@ def fetch_ohlcv_one_backtest(
     symbol: str,
     timeframe: str,
     period: str = "60d",
+    *,
+    market: str | None = None,
 ) -> pd.DataFrame | None:
     """Single-symbol TradingView OHLCV for optimizer (no live settle wait)."""
     if not is_borsapy_available():
@@ -487,22 +489,32 @@ def fetch_ohlcv_one_backtest(
     import borsapy as bp
 
     from app.services.fx_data import fetch_ohlcv_one_fx_backtest, is_fx_pair
-    from app.services.ticker_format import to_viop_continuous_symbol
+    from app.services.ticker_format import clean_us_symbol, to_viop_continuous_symbol
 
     ensure_tradingview_auth()
     raw = str(symbol or "").strip()
     if not raw:
         return None
-    if is_fx_pair(raw):
+    market_key = (market or "").strip().lower()
+    if is_fx_pair(raw) or market_key == "fx":
         return fetch_ohlcv_one_fx_backtest(raw, timeframe, period=period)
 
     candidates: list[str] = []
-    cont = to_viop_continuous_symbol(raw)
-    if cont.endswith("1!"):
-        candidates.append(cont)
-    cash = clean_bist_symbol(raw)
-    if cash and cash not in candidates and not cash.endswith("1!"):
-        candidates.append(cash)
+    if market_key in ("bist", "nasdaq", "sp500", "nyse", "us"):
+        # Hisse: asla VIOP sürekli (1!) adayına çevirme.
+        if market_key == "bist":
+            cash = clean_bist_symbol(raw)
+        else:
+            cash = clean_us_symbol(raw)
+        if cash:
+            candidates.append(cash)
+    else:
+        cont = to_viop_continuous_symbol(raw)
+        if cont.endswith("1!"):
+            candidates.append(cont)
+        cash = clean_bist_symbol(raw)
+        if cash and cash not in candidates and not cash.endswith("1!"):
+            candidates.append(cash)
     if not candidates:
         candidates.append(raw.upper())
 

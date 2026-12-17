@@ -1570,6 +1570,7 @@ function collectOptBody() {
   const isAlma = pineMode && strat.al_source === "alma_iu";
   const body = {
     symbol: optCsv("#optSymbol"),
+    market: optMarketValue(),
     timeframe: document.querySelector("#optTimeframe")?.value || "15m",
     period: document.querySelector("#optPeriod")?.value || "60d",
     mode: document.querySelector("#optMode")?.value || "quick",
@@ -1682,10 +1683,12 @@ function applyOptConfig(cfg) {
     if (el && val !== undefined && val !== null && val !== "") el.value = val;
   };
   const sym = String(cfg.symbol || "").toUpperCase();
-  const looksFx =
-    cfg.market === "fx" ||
-    optAllContracts.some((r) => r.market === "fx" && r.contract === sym);
-  if (looksFx) set("#optMarket", "fx");
+  const mkt = String(cfg.market || "").toLowerCase();
+  if (["viop", "fx", "bist", "nasdaq"].includes(mkt)) set("#optMarket", mkt);
+  else if (optAllContracts.some((r) => r.market === "fx" && r.contract === sym)) set("#optMarket", "fx");
+  else if (optAllContracts.some((r) => r.market === "nasdaq" && r.contract === sym)) set("#optMarket", "nasdaq");
+  else if (optAllContracts.some((r) => r.market === "bist" && r.contract === sym)) set("#optMarket", "bist");
+  else if (sym.endsWith("1!")) set("#optMarket", "viop");
   else if (cfg.symbol) set("#optMarket", "viop");
   renderOptSymbolList();
   set("#optSymbol", cfg.symbol);
@@ -1905,7 +1908,14 @@ function renderOptSymbolList() {
   if (symbol) {
     const ok = rows.some((r) => r.contract === symbol.value);
     if (!ok) symbol.value = rows[0]?.contract || "";
-    symbol.placeholder = market === "fx" ? "XAUUSD / EURUSD" : "AKBNK1!";
+    symbol.placeholder =
+      market === "fx"
+        ? "XAUUSD / EURUSD"
+        : market === "bist"
+          ? "THYAO / GARAN"
+          : market === "nasdaq"
+            ? "AAPL / MSFT"
+            : "AKBNK1!";
   }
 }
 
@@ -1918,11 +1928,13 @@ async function loadOptContracts() {
     optAllContracts = data.contracts || [];
     renderOptSymbolList();
     if (hint) {
-      const fxBit = data.fx_count
-        ? ` FX: ICMARKETS (${data.fx_count} parite).`
-        : "";
+      const bits = [];
+      if (data.fx_count) bits.push(`FX ${data.fx_count}`);
+      if (data.bist_count) bits.push(`BIST ${data.bist_count}`);
+      if (data.nasdaq_count) bits.push(`NASDAQ ${data.nasdaq_count}`);
+      const extra = bits.length ? ` · ${bits.join(" · ")}` : "";
       hint.textContent = data.tv_auth
-        ? `TradingView oturumu tanımlı — VIOP +${fxBit} veri session üzerinden çekilecek.`
+        ? `TradingView oturumu tanımlı — VIOP / Hisse / FX${extra} session üzerinden çekilecek.`
         : "TradingView sessionid / sessionid_sign .env içinde yok; tester çalışmaz.";
     }
     optContractsLoaded = true;

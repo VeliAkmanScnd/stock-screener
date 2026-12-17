@@ -1320,15 +1320,30 @@ def _bar_step_minutes(df: Any) -> float | None:
     return None if secs is None else round(secs / 60.0, 2)
 
 
-def load_backtest_frame(symbol: str, timeframe: str, period: str):
+def resolve_tester_market(symbol: str, market: str | None = None) -> str:
+    """Normalize tester market: viop | fx | bist | nasdaq."""
+    from app.services.fx_data import is_fx_pair
+
+    key = str(market or "").strip().lower()
+    if key in ("viop", "fx", "bist", "nasdaq"):
+        return key
+    raw = str(symbol or "").strip()
+    if is_fx_pair(raw):
+        return "fx"
+    if raw.upper().endswith("1!"):
+        return "viop"
+    return "bist"
+
+
+def load_backtest_frame(symbol: str, timeframe: str, period: str, *, market: str | None = None):
     from app.services.borsapy_client import fetch_ohlcv_one_backtest
     from app.services.fx_data import is_fx_pair
     from app.services.ticker_format import clean_fx_symbol
 
     raw = str(symbol or "").strip()
-    display = clean_fx_symbol(raw) if is_fx_pair(raw) else raw
-    universe = "fx" if is_fx_pair(raw) else "viop"
-    df = fetch_ohlcv_one_backtest(raw, timeframe, period=period)
+    universe = resolve_tester_market(raw, market)
+    display = clean_fx_symbol(raw) if universe == "fx" or is_fx_pair(raw) else raw
+    df = fetch_ohlcv_one_backtest(raw, timeframe, period=period, market=universe)
     if df is None or df.empty:
         raise RuntimeError(
             f"{display} için {timeframe} verisi alınamadı: TradingView bu periyotta "
@@ -1355,12 +1370,17 @@ def get_job_frame(job_id: str):
 
 def chart_bias_combo(body: dict[str, Any]) -> dict[str, Any]:
     from app.services.borsapy_client import is_borsapy_available, tradingview_auth_configured
-    from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
-    from app.services.ticker_format import clean_fx_symbol
+    from app.services.fx_data import FX_BACKTEST_EXCHANGE
+    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol
 
     raw_symbol = str(body.get("symbol") or "").strip().upper()
-    fx_mode = is_fx_pair(raw_symbol)
-    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    market = resolve_tester_market(raw_symbol, body.get("market"))
+    if market == "fx":
+        symbol = clean_fx_symbol(raw_symbol)
+    elif market == "nasdaq":
+        symbol = clean_us_symbol(raw_symbol)
+    else:
+        symbol = raw_symbol
     timeframe = str(body.get("timeframe") or "15m").strip()
     period = str(body.get("period") or "60d").strip() or "60d"
     if period not in BACKTEST_PERIODS:
@@ -1378,11 +1398,11 @@ def chart_bias_combo(body: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError("borsapy yüklü değil")
         if not tradingview_auth_configured():
             raise RuntimeError("TradingView sessionid / sessionid_sign .env içinde yok")
-        df = load_backtest_frame(symbol, timeframe, period)
+        df = load_backtest_frame(symbol, timeframe, period, market=market)
     out = chart_from_frame(df, chart_tf=timeframe, params=params, start_equity=start_equity)
     out["symbol"] = symbol
-    out["market"] = "fx" if fx_mode else "viop"
-    if fx_mode:
+    out["market"] = market
+    if market == "fx":
         out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}"
     out["period"] = period
     return out
@@ -1865,12 +1885,17 @@ def run_bias_optimize(
         tradingview_auth_configured,
     )
 
-    from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
-    from app.services.ticker_format import clean_fx_symbol
+    from app.services.fx_data import FX_BACKTEST_EXCHANGE
+    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol
 
     raw_symbol = str(body.get("symbol") or "").strip().upper()
-    fx_mode = is_fx_pair(raw_symbol)
-    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    market = resolve_tester_market(raw_symbol, body.get("market"))
+    if market == "fx":
+        symbol = clean_fx_symbol(raw_symbol)
+    elif market == "nasdaq":
+        symbol = clean_us_symbol(raw_symbol)
+    else:
+        symbol = raw_symbol
     timeframe = str(body.get("timeframe") or "15m").strip()
     period = str(body.get("period") or "60d").strip() or "60d"
     if period not in BACKTEST_PERIODS:
@@ -1897,12 +1922,12 @@ def run_bias_optimize(
     seed = int(body.get("seed") or 42)
     sampling = str(plan.get("mode") or "full")
 
-    feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
+    feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if market == "fx" else symbol
     if on_progress:
         on_progress("downloading", 0, 1, f"{feed_label} {timeframe} indiriliyor")
     if stopped():
         raise OptimizeCancelled("Tarama durduruldu")
-    df = load_backtest_frame(symbol, timeframe, period)
+    df = load_backtest_frame(symbol, timeframe, period, market=market)
     if on_frame:
         on_frame(df)
     if stopped():
@@ -1925,7 +1950,7 @@ def run_bias_optimize(
     tour_stats: list[dict[str, Any]] = []
     meta = {
         "symbol": symbol,
-        "market": "fx" if fx_mode else "viop",
+        "market": market,
         "tv_symbol": feed_label,
         "timeframe": timeframe,
         "period": period,

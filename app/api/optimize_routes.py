@@ -105,14 +105,47 @@ def _owned_preset(db: Session, preset_id: int, user: User) -> OptimizePreset:
 
 @router.get("/contracts")
 def optimize_contracts(_user: User = Depends(get_current_user_light)):
+    from app.services.data_fetcher import get_bist_symbols, get_nasdaq_symbols
+    from app.services.ticker_format import clean_bist_symbol, clean_us_symbol
+
     viop = [{**row, "market": "viop", "tv_symbol": row.get("contract", "")} for row in list_viop_pay_contracts()]
     fx = list_fx_tester_contracts()
-    rows = viop + fx
+    bist = []
+    for sym in get_bist_symbols():
+        code = clean_bist_symbol(sym)
+        if not code or code.endswith("1!"):
+            continue
+        bist.append(
+            {
+                "contract": code,
+                "ticker": code,
+                "name": code,
+                "market": "bist",
+                "tv_symbol": code,
+            }
+        )
+    nasdaq = []
+    for sym in get_nasdaq_symbols():
+        code = clean_us_symbol(sym)
+        if not code:
+            continue
+        nasdaq.append(
+            {
+                "contract": code,
+                "ticker": code,
+                "name": code,
+                "market": "nasdaq",
+                "tv_symbol": code,
+            }
+        )
+    rows = viop + fx + bist + nasdaq
     return {
         "count": len(rows),
         "contracts": rows,
         "viop_count": len(viop),
         "fx_count": len(fx),
+        "bist_count": len(bist),
+        "nasdaq_count": len(nasdaq),
         "tv_auth": tradingview_auth_configured(),
         "fx_exchange": "ICMARKETS",
     }

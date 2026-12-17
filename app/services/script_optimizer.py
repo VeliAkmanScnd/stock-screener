@@ -288,13 +288,21 @@ def run_alma_iu_optimize(
     on_partial: SnapshotCallback | None = None,
     on_frame: Callable[[Any], None] | None = None,
 ) -> dict[str, Any]:
+    from app.services.bias_optimizer import resolve_tester_market
     from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
-    from app.services.ticker_format import clean_fx_symbol
+    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol
     from app.services.borsapy_client import backtest_period_days
 
     raw_symbol = str(body.get("symbol") or "").strip().upper()
-    fx_mode = is_fx_pair(raw_symbol)
-    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    market = resolve_tester_market(raw_symbol, body.get("market"))
+    fx_mode = market == "fx" or is_fx_pair(raw_symbol)
+    if fx_mode:
+        symbol = clean_fx_symbol(raw_symbol)
+        market = "fx"
+    elif market == "nasdaq":
+        symbol = clean_us_symbol(raw_symbol)
+    else:
+        symbol = raw_symbol
     timeframe = str(body.get("timeframe") or "15m").strip()
     period = str(body.get("period") or "60d").strip() or "60d"
     if period not in BACKTEST_PERIODS:
@@ -331,7 +339,7 @@ def run_alma_iu_optimize(
     feed_label = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
     if on_progress:
         on_progress("downloading", 0, 1, f"{feed_label} {timeframe} indiriliyor")
-    df = load_backtest_frame(symbol, timeframe, period)
+    df = load_backtest_frame(symbol, timeframe, period, market=market)
     if on_frame:
         on_frame(df)
     if stopped():
@@ -353,7 +361,7 @@ def run_alma_iu_optimize(
 
     meta = {
         "symbol": symbol,
-        "market": "fx" if fx_mode else "viop",
+        "market": market,
         "tv_symbol": feed_label,
         "timeframe": timeframe,
         "period": period,
@@ -642,10 +650,15 @@ def run_selected_optimize(
 
 
 def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
-    from app.services.bias_optimizer import chart_bias_combo, get_job_frame, load_backtest_frame
+    from app.services.bias_optimizer import (
+        chart_bias_combo,
+        get_job_frame,
+        load_backtest_frame,
+        resolve_tester_market,
+    )
     from app.services.borsapy_client import is_borsapy_available, tradingview_auth_configured
-    from app.services.fx_data import FX_BACKTEST_EXCHANGE, is_fx_pair
-    from app.services.ticker_format import clean_fx_symbol
+    from app.services.fx_data import FX_BACKTEST_EXCHANGE
+    from app.services.ticker_format import clean_fx_symbol, clean_us_symbol
 
     pine_id = body.get("pine_script_id")
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
@@ -654,8 +667,13 @@ def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
         return chart_bias_combo(body)
 
     raw_symbol = str(body.get("symbol") or "").strip().upper()
-    fx_mode = is_fx_pair(raw_symbol)
-    symbol = clean_fx_symbol(raw_symbol) if fx_mode else raw_symbol
+    market = resolve_tester_market(raw_symbol, body.get("market"))
+    if market == "fx":
+        symbol = clean_fx_symbol(raw_symbol)
+    elif market == "nasdaq":
+        symbol = clean_us_symbol(raw_symbol)
+    else:
+        symbol = raw_symbol
     timeframe = str(body.get("timeframe") or "15m").strip()
     period = str(body.get("period") or "60d").strip() or "60d"
     start_equity = float(body.get("start_equity") or 10000.0)
@@ -666,7 +684,7 @@ def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError("borsapy yüklü değil")
         if not tradingview_auth_configured():
             raise RuntimeError("TradingView sessionid / sessionid_sign .env içinde yok")
-        df = load_backtest_frame(symbol, timeframe, period)
+        df = load_backtest_frame(symbol, timeframe, period, market=market)
 
     if pine_id:
         code, source, _name = _load_pine(int(pine_id))
@@ -679,8 +697,8 @@ def chart_selected_combo(body: dict[str, Any]) -> dict[str, Any]:
             df, chart_tf=timeframe, pine_code=code or "// ALMA_IU", params=params, start_equity=start_equity
         )
         out["symbol"] = symbol
-        out["market"] = "fx" if fx_mode else "viop"
-        out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if fx_mode else symbol
+        out["market"] = market
+        out["tv_symbol"] = f"{FX_BACKTEST_EXCHANGE}:{symbol}" if market == "fx" else symbol
         out["period"] = period
         return out
     return chart_bias_combo(body)
