@@ -579,7 +579,7 @@
         <div class="track-list-head">
           <div>
             <h2>Overall Performans</h2>
-            <p class="hint">Yalnızca <b>açık</b> alarmlar. Alarmdaki işlem adedi / kayıtlı başarı + Performans VIOP’taki TP·Stop sonuçlarından güncel başarı oranı.</p>
+            <p class="hint">Yalnızca <b>açık</b> alarmlar. <b>Canlı başarı</b> = VIOP TP/(TP+Stop). <b>Güncel başarı</b> = kayıtlı işlem örneği + kapanmış canlı sonuçlar (açık pozisyon dahil değil). Örnek: 13 işlem %100 + 1 TP + 1 Stop → 15 işlem, %93.33.</p>
             <p class="viop-overall-link-wrap">
               <a class="viop-overall-link" href="#perf-viop">← Performans VIOP</a>
               <span class="hint">Doğrudan link: <code id="overallPerfPermalink">/#overall-performans</code></span>
@@ -608,6 +608,20 @@
                 <th>Canlı başarı</th>
                 <th>Güncel başarı</th>
                 <th>Dağılım</th>
+              </tr>
+              <tr class="viop-perf-filters">
+                <th><input type="search" id="overallFiltAlarm" placeholder="Alarm" aria-label="Alarm filtresi" /></th>
+                <th><input type="search" id="overallFiltPay" placeholder="Pay" aria-label="Pay filtresi" /></th>
+                <th><input type="number" id="overallFiltTradeMin" placeholder="≥" min="0" step="1" aria-label="Min işlem" title="Min işlem (hedef)" /></th>
+                <th><input type="number" id="overallFiltBaseMin" placeholder="≥ %" min="0" max="100" step="0.01" aria-label="Min kayıtlı başarı" title="Min kayıtlı başarı %" /></th>
+                <th><input type="number" id="overallFiltTpMin" placeholder="≥" min="0" step="1" aria-label="Min TP" /></th>
+                <th><input type="number" id="overallFiltSlMin" placeholder="≥" min="0" step="1" aria-label="Min Stop" /></th>
+                <th><input type="number" id="overallFiltOpenMin" placeholder="≥" min="0" step="1" aria-label="Min açık" /></th>
+                <th><input type="number" id="overallFiltClosedMin" placeholder="≥" min="0" step="1" aria-label="Min kapanan" /></th>
+                <th><input type="number" id="overallFiltRemainMin" placeholder="≥" min="0" step="1" aria-label="Min kalan" /></th>
+                <th><input type="number" id="overallFiltLiveMin" placeholder="≥ %" min="0" max="100" step="0.01" aria-label="Min canlı başarı" /></th>
+                <th><input type="number" id="overallFiltCurMin" placeholder="≥ %" min="0" max="100" step="0.01" aria-label="Min güncel başarı" /></th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="overallPerfBody">
@@ -1677,7 +1691,7 @@
   <script src="/static/js/track.js?v=13"></script>
   <script src="/static/js/perf.js?v=5"></script>
   <script src="/static/js/perf_viop.js?v=10"></script>
-  <script src="/static/js/perf_overall.js?v=1"></script>
+  <script src="/static/js/perf_overall.js?v=2"></script>
   <script src="/static/js/help.js?v=2"></script>
   <script src="/static/js/alarm.js?v=9"></script>
   <script src="/static/js/optimize.js?v=45"></script>

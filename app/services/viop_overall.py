@@ -25,11 +25,40 @@ def _pay_from_contract(raw: str) -> str:
     return re.sub(r"[^A-Z]", "", cont.upper())
 
 
-def _win_rate(tp: int, sl: int) -> float | None:
-    closed = tp + sl
+def _win_rate(tp: int | float, sl: int | float) -> float | None:
+    closed = float(tp) + float(sl)
     if closed <= 0:
         return None
-    return round(100.0 * tp / closed, 2)
+    return round(100.0 * float(tp) / closed, 2)
+
+
+def _baseline_tp_sl(trade_count: int | None, success_pct: float | None) -> tuple[int, int]:
+    """Implied TP/Stop from the alarm's recorded sample (open live trades ignored)."""
+    if trade_count is None or trade_count <= 0:
+        return 0, 0
+    if success_pct is None:
+        return 0, int(trade_count)
+    tp = int(round(float(trade_count) * float(success_pct) / 100.0))
+    tp = max(0, min(int(trade_count), tp))
+    return tp, int(trade_count) - tp
+
+
+def _current_success(
+    trade_count: int | None,
+    success_pct: float | None,
+    live_tp: int,
+    live_sl: int,
+) -> tuple[float | None, int, int, int]:
+    """Kayıtlı örnek + kapanmış canlı sonuçlar.
+
+    Örnek: 13 işlem %100 → 13 TP; +1 TP +1 Stop → 15 işlem, 14 TP, 1 Stop → %93.33.
+    Açık pozisyonlar dahil edilmez.
+    """
+    base_tp, base_sl = _baseline_tp_sl(trade_count, success_pct)
+    comb_tp = base_tp + int(live_tp or 0)
+    comb_sl = base_sl + int(live_sl or 0)
+    comb_n = comb_tp + comb_sl
+    return _win_rate(comb_tp, comb_sl), comb_tp, comb_sl, comb_n
 
 
 def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str, Any]:
@@ -106,6 +135,8 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
     tot = {"tp": 0, "sl": 0, "open": 0, "reverse": 0, "notification": 0, "expired": 0, "other": 0}
     baseline_weight = 0.0
     baseline_acc = 0.0
+    comb_tp_all = 0
+    comb_sl_all = 0
 
     for row, cfg, contracts, pays in enabled:
         cnt = _counts_for(by_alarm.get(int(row.id), []))
@@ -115,8 +146,12 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
         trades = normalize_trade_count(cfg.get("trade_count"))
         live = _win_rate(cnt["tp"], cnt["sl"])
         closed = cnt["tp"] + cnt["sl"]
-        # Güncel: canlı TP/Stop varsa o; yoksa alarmın kayıtlı başarı oranı.
-        current = live if live is not None else baseline
+        current, comb_tp, comb_sl, comb_n = _current_success(
+            trades, baseline, cnt["tp"], cnt["sl"]
+        )
+        base_tp, base_sl = _baseline_tp_sl(trades, baseline)
+        comb_tp_all += comb_tp
+        comb_sl_all += comb_sl
         if baseline is not None and trades:
             baseline_weight += float(trades)
             baseline_acc += float(baseline) * float(trades)
@@ -133,6 +168,8 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
                 "contracts": [to_viop_continuous_symbol(c) for c in contracts],
                 "trade_count": trades,
                 "baseline_success_pct": baseline,
+                "baseline_tp": base_tp,
+                "baseline_sl": base_sl,
                 "tp": cnt["tp"],
                 "sl": cnt["sl"],
                 "open": cnt["open"],
@@ -140,6 +177,9 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
                 "notification": cnt["notification"],
                 "expired": cnt["expired"],
                 "closed": closed,
+                "combined_tp": comb_tp,
+                "combined_sl": comb_sl,
+                "combined_trades": comb_n,
                 "live_success_pct": live,
                 "current_success_pct": current,
                 "remaining_trades": (
@@ -152,7 +192,7 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
     overall_baseline = (
         round(baseline_acc / baseline_weight, 2) if baseline_weight > 0 else None
     )
-    overall_current = overall_live if overall_live is not None else overall_baseline
+    overall_current = _win_rate(comb_tp_all, comb_sl_all)
 
     return {
         "alarms": rows_out,
@@ -161,11 +201,17 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
             **tot,
             "closed": tot["tp"] + tot["sl"],
             "signals": sum(tot.values()),
+            "combined_tp": comb_tp_all,
+            "combined_sl": comb_sl_all,
+            "combined_trades": comb_tp_all + comb_sl_all,
         },
         "overall": {
             "baseline_success_pct": overall_baseline,
             "live_success_pct": overall_live,
             "current_success_pct": overall_current,
+            "combined_tp": comb_tp_all,
+            "combined_sl": comb_sl_all,
+            "combined_trades": comb_tp_all + comb_sl_all,
             "tp": tot["tp"],
             "sl": tot["sl"],
             "open": tot["open"],
@@ -182,6 +228,10 @@ def build_overall_report(db: Session, *, user_id: int | None = None) -> dict[str
             "closed": [
                 {"key": "tp", "label": "TP", "value": tot["tp"], "color": "#2e7d32"},
                 {"key": "sl", "label": "Stop", "value": tot["sl"], "color": "#c62828"},
+            ],
+            "current": [
+                {"key": "tp", "label": "TP (kayıtlı+canlı)", "value": comb_tp_all, "color": "#2e7d32"},
+                {"key": "sl", "label": "Stop (kayıtlı+canlı)", "value": comb_sl_all, "color": "#c62828"},
             ],
         },
     }
