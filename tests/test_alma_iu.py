@@ -36,6 +36,18 @@ def test_alma_iu_example_is_detected():
     assert sig.source == "alma_iu"
 
 
+def test_alma_iu_hisse_example_is_long_only():
+    path = Path("examples/alma_iu_3211_hisse.pine")
+    code = path.read_text(encoding="utf-8")
+    assert is_alma_iu_script(code)
+    sig = extract_al_condition(code)
+    assert sig is not None
+    assert sig.source == "alma_iu"
+    params = alma_iu_params_from_script(code, {"scan_side": "both"})
+    assert params["allow_long"] is True
+    assert params["allow_short"] is False
+
+
 def test_alma_iu_params_and_series_run():
     code = Path("examples/alma_iu_322.pine").read_text(encoding="utf-8")
     params = alma_iu_params_from_script(code, {"scan_side": "both"})

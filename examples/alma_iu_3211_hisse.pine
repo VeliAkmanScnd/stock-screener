@@ -1,0 +1,314 @@
+//@version=6
+strategy("ALMA_IU 3.21.1 Hisse", overlay = true, pyramiding = 0, process_orders_on_close = true, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 100, commission_type = strategy.commission.cash_per_order, commission_value = 0, margin_long = 100, margin_short = 100, currency = currency.TRY)
+
+// ALMA_IU 3.21.1 Hisse — BIST hisse (cash, long-only). Same 3.21.1 SL fixes as XAU.
+// No leverage: margin_long=100 (cash). No VIOP teminat/kaldıraç. Capital TRY 100000.
+// Size: Fixed shares | Cash % of capital | Risk % of capital (shares from SL distance).
+// Pip = mintick (0) or override. Webhook symbol empty = chart ticker; qty field = shares.
+// Long-only: buy/Long entries + long exits only. sellSig/QB/IU kept for visual; no short entry.
+// Opposite signal (default off): closes long only — never opens short.
+// 3.21.1 SL: swing source (default Pivots + unconfirmed) + Min SL ATR/pips fallback.
+// Flatten now: closes long only. Raise/trail long only. Entries on bar close.
+// Auto SL buffer = 10 pips (0=auto). 1 Beyond point = 1 pip. Bar close sends sl/tp 0.
+// __ALMA_IU_LAST__
+
+capital_try = input.float(100000.0, "Initial capital TRY", minval = 1000.0, step = 1000.0, group = "Trade", tooltip = "Sizing reference (match strategy initial capital).")
+size_mode = input.string("Fixed shares", "Position sizing", options = ["Fixed shares", "Cash % of capital", "Risk % of capital"], group = "Trade", tooltip = "Fixed shares = Shares input. Cash % = floor(capital × % / close). Risk % = floor((capital × %) / SL distance).")
+shares_fixed = input.float(100.0, "Shares (fixed)", minval = 1.0, step = 1.0, group = "Trade")
+cash_pct = input.float(100.0, "Cash % of capital", minval = 1.0, maxval = 100.0, step = 1.0, group = "Trade")
+risk_pct = input.float(1.0, "Risk % of capital", minval = 0.1, step = 0.1, group = "Trade", tooltip = "Used only in Risk % mode: shares ≈ (capital × risk%) / SL distance in price.")
+rr = input.float(1.0, "Risk Reward", minval = 0.1, step = 0.1, group = "Trade")
+max_away_pips = input.float(0.0, "Max away pips (0=off)", minval = 0.0, step = 0.5, group = "Trade")
+swing_left = input.int(2, "Swing Left", minval = 1, group = "Trade")
+swing_right = input.int(2, "Swing Right", minval = 1, group = "Trade")
+swing_lookback = input.int(20, "Swing lookback bars", minval = 5, maxval = 300, group = "Trade")
+sl_swing_src = input.string("Pivots + unconfirmed", "SL swing source", options = ["Confirmed pivots", "Pivots + unconfirmed", "Lowest in lookback"], group = "Trade", tooltip = "Confirmed pivots = fractal only (needs Swing Right bars after the dip). Pivots + unconfirmed = also min/max the lows/highs of bars [0..Swing Right] that are too new to confirm. Lowest in lookback = ignore pivot test; use lowest low / highest high in the lookback window.")
+sl_buf_pips_in = input.float(0.0, "SL buffer pips (0=auto 10)", minval = 0.0, step = 0.1, group = "Trade")
+max_stop_pips = input.float(0.0, "Max stop pips (0=off)", minval = 0.0, step = 1.0, group = "Trade")
+min_sl_atr_mult = input.float(1.0, "Min SL ATR mult (0=off)", minval = 0.0, step = 0.1, group = "Trade", tooltip = "If swing SL is tighter than this × ATR, fall back to ATR pad and log it")
+min_sl_pips_in = input.float(0.0, "Min SL pips (0=off)", minval = 0.0, step = 1.0, group = "Trade", tooltip = "Absolute floor in pips; combined with Min SL ATR mult via max()")
+pip_size_in = input.float(0.0, "Pip size (0=mintick)", minval = 0.0, step = 0.01, group = "Trade", tooltip = "0 = syminfo.mintick. Override if chart tick differs from broker tick.")
+sl_mode = input.string("Touch", "SL fill", options = ["Touch", "Bar close", "Beyond"], group = "Exits")
+tp_mode = input.string("Touch", "TP fill", options = ["Touch", "Bar close", "Beyond"], group = "Exits")
+beyond_pts = input.float(0.0, "Beyond points (0=level)", minval = 0.0, step = 1.0, group = "Exits")
+raise_stop = input.bool(false, "Raise stop at R/R", group = "Exits")
+rr_trigger = input.float(1.0, "Stop raise trigger R/R", minval = 0.1, step = 0.1, group = "Exits")
+rr_lock = input.float(0.5, "Stop lock R/R (0=BE)", minval = 0.0, step = 0.1, group = "Exits")
+trail_after = input.bool(false, "Trail stop after raise", group = "Exits")
+rr_trail = input.float(0.2, "Trail step R/R", minval = 0.1, step = 0.1, group = "Exits")
+flatten = input.bool(false, "Flatten now", group = "Trade")
+reverse_opp = input.bool(false, "Exit long on opposite signal", group = "Entries", tooltip = "Long-only: on a valid sellSig while long, close the long. Never opens short.")
+ic_symbol = input.string("", "Webhook symbol (empty=ticker)", group = "Webhook", tooltip = "Boş bırak = syminfo.ticker. Doluysa webhook bu sembolü kullanır.")
+wh_symbol = str.length(ic_symbol) > 0 ? ic_symbol : syminfo.ticker
+whEntry(cmd, sh, slp, tpp) =>
+    cmd + "," + wh_symbol + "," + str.tostring(sh) + "," + str.tostring(slp, format.mintick) + "," + str.tostring(tpp, format.mintick) + "," + wh_symbol + str.tostring(time)
+whClose(cmd) =>
+    cmd + "," + wh_symbol + ",0,0,0," + wh_symbol + str.tostring(time)
+
+pip = pip_size_in > 0 ? pip_size_in : syminfo.mintick
+sl_buffer = (sl_buf_pips_in > 0 ? sl_buf_pips_in : 10.0) * pip
+max_away = max_away_pips * pip
+max_stop = max_stop_pips * pip
+beyond = beyond_pts * pip
+
+show_iu_cloud = input.bool(true, "IU cloud fill", group = "Visual")
+ColMode = input.string("Strategy", "Color Mode", group = "Visual", options = ["Strategy", "Solar", "Warm", "Cool", "Classic", "Magic"])
+[color_up, color_dn, _] = switch ColMode
+    "Strategy" => [color.rgb(23, 191, 238), color.maroon, color.gray]
+    "Solar"    => [color.rgb(43, 56, 247), #ee6728, color.gray]
+    "Warm"     => [#ffbb00, #770737, color.gray]
+    "Cool"     => [#0aede9, color.rgb(12, 16, 218), color.gray]
+    "Classic"  => [#04f7e7, color.maroon, color.gray]
+    "Magic"    => [color.rgb(114, 44, 246), color.rgb(214, 245, 42), color.gray]
+
+alma_len = input.int(24, "Alma Length", group = "ALMA")
+alma_offset = input.float(0.7, "Alma Offset", group = "ALMA")
+alma_sigma = input.float(4, "Alma Sigma", group = "ALMA")
+ALMA = ta.alma(close, alma_len, alma_offset, alma_sigma)
+
+per_len = input.int(21, "Percentile Length", group = "Percentile Rank")
+p75 = ta.percentile_nearest_rank(ALMA, per_len, 75)
+p25 = ta.percentile_nearest_rank(ALMA, per_len, 25)
+
+med_len = input.int(21, "Median Period", group = "Absolute Deviation Filter")
+med_mult = input.float(1.8, "Median Multiplier", step = 0.1, group = "Absolute Deviation Filter")
+median = ta.median(close, med_len)
+median_abs = math.abs(close - median)
+filter = ta.median(median_abs, med_len)
+Long_C = close > (p75 + filter * med_mult)
+Short_C = close < (p25 - filter)
+
+var QB = 0
+if Long_C and not Short_C
+    QB := 1
+if Short_C
+    QB := -1
+
+session_tz = input.string("Europe/Istanbul", "Timezone", group = "Time Filter")
+use_s1 = input.bool(true, "Session 1", group = "Time Filter")
+s1 = input.session("0000-0800", "Session 1 hours (Istanbul)", group = "Time Filter")
+use_s2 = input.bool(true, "Session 2", group = "Time Filter")
+s2 = input.session("0800-1700", "Session 2 hours (Istanbul)", group = "Time Filter")
+use_s3 = input.bool(false, "Session 3", group = "Time Filter")
+s3 = input.session("1700-2359", "Session 3 hours (Istanbul)", group = "Time Filter")
+in_s1 = use_s1 and not na(time(timeframe.period, s1, session_tz))
+in_s2 = use_s2 and not na(time(timeframe.period, s2, session_tz))
+in_s3 = use_s3 and not na(time(timeframe.period, s3, session_tz))
+session_ok = in_s1 or in_s2 or in_s3
+
+imb_len = input.int(10, "Imbalance length", group = "IU Smart Flow")
+trend_length = input.int(50, "Trend length", group = "IU Smart Flow")
+rsi_length = input.int(14, "RSI Length", group = "IU Smart Flow")
+atr_len = input.int(14, "ATR Length", group = "IU Smart Flow")
+
+bullish_imbalance = ta.highest(close, imb_len) - close[imb_len]
+bearish_imbalance = close[imb_len] - ta.lowest(close, imb_len)
+atr = ta.atr(atr_len)
+order_flow_score = bullish_imbalance - bearish_imbalance
+bull_trend = ta.sma(close, trend_length) + atr
+bear_trend = ta.sma(close, trend_length) - atr
+trend_up = close > bull_trend
+trend_down = close < bear_trend
+rsi = ta.rsi(close, rsi_length)
+
+long_entry = false
+short_entry = false
+var in_long = false
+var in_short = false
+
+if order_flow_score > 0 and trend_up and rsi > 50 and in_long == false
+    long_entry := true
+    in_long := true
+    in_short := false
+
+if order_flow_score < 0 and trend_down and rsi < 50 and in_short == false
+    short_entry := true
+    in_short := true
+    in_long := false
+
+var bool pendingBuy = false
+var bool pendingSell = false
+
+buySig = (long_entry and QB == 1) or (pendingBuy and QB == 1 and in_long)
+sellSig = (short_entry and QB == -1) or (pendingSell and QB == -1 and in_short)
+
+if max_away > 0
+    if buySig and math.abs(close - p25) > max_away
+        buySig := false
+    if sellSig and math.abs(close - p75) > max_away
+        sellSig := false
+
+pendingBuy := long_entry and QB != 1
+pendingSell := short_entry and QB != -1
+
+swingLow() =>
+    float px = na
+    for i = swing_right + 1 to swing_lookback
+        bool ok = true
+        for l = 1 to swing_left
+            if low[i + l] <= low[i]
+                ok := false
+        for r = 1 to swing_right
+            if low[i - r] <= low[i]
+                ok := false
+        if ok and (na(px) or low[i] < px)
+            px := low[i]
+    px
+
+unconfirmedLow() =>
+    float px = low[0]
+    for i = 1 to swing_right
+        if low[i] < px
+            px := low[i]
+    px
+
+lookbackLow() =>
+    float px = low[0]
+    for i = 1 to swing_lookback
+        if low[i] < px
+            px := low[i]
+    px
+
+swingLowForSL() =>
+    float piv = swingLow()
+    float out = piv
+    if sl_swing_src == "Lowest in lookback"
+        out := lookbackLow()
+    else if sl_swing_src == "Pivots + unconfirmed"
+        float rec = unconfirmedLow()
+        out := na(piv) ? rec : math.min(piv, rec)
+    out
+
+pad = math.max(nz(atr, 0), 10 * syminfo.mintick)
+min_sl = math.max(min_sl_atr_mult > 0.0 ? min_sl_atr_mult * nz(atr, 0.0) : 0.0, min_sl_pips_in > 0.0 ? min_sl_pips_in * pip : 0.0)
+fb = math.max(pad, min_sl)
+flat = strategy.position_size == 0
+longNow = strategy.position_size > 0
+exitLongOpp = reverse_opp and longNow and sellSig
+enterLong = not flatten and session_ok and buySig and flat
+
+sharesForDist(dist) =>
+    float sh = shares_fixed
+    if size_mode == "Cash % of capital"
+        float budget = capital_try * cash_pct / 100.0
+        sh := close > 0 ? math.max(math.floor(budget / close), 0.0) : 0.0
+    else if size_mode == "Risk % of capital"
+        float risk_try = capital_try * risk_pct / 100.0
+        sh := dist > 0 ? math.max(math.floor(risk_try / dist), 0.0) : 0.0
+    sh
+
+var float lockedSL = na
+var float lockedTP = na
+var float fillSL = na
+var float fillTP = na
+var float origRisk = na
+var float lockedEntry = na
+var bool stopRaised = false
+
+if flat
+    lockedSL := na
+    lockedTP := na
+    fillSL := na
+    fillTP := na
+    origRisk := na
+    lockedEntry := na
+    stopRaised := false
+
+if flatten and longNow
+    longFlatMsg = whClose("closelong")
+    strategy.close("Long", comment = "Flatten", alert_message = longFlatMsg)
+    alert(longFlatMsg, alert.freq_once_per_bar_close)
+    lockedSL := na
+    lockedTP := na
+    fillSL := na
+    fillTP := na
+    origRisk := na
+    lockedEntry := na
+    stopRaised := false
+
+if exitLongOpp and not flatten and not enterLong
+    longOppMsg = whClose("closelong")
+    strategy.close("Long", comment = "Opp exit", alert_message = longOppMsg)
+    alert(longOppMsg, alert.freq_once_per_bar_close)
+    lockedSL := na
+    lockedTP := na
+    fillSL := na
+    fillTP := na
+    origRisk := na
+    lockedEntry := na
+    stopRaised := false
+
+if enterLong
+    swing = swingLowForSL()
+    sl = na(swing) ? close - fb : swing - sl_buffer
+    dist = close - sl
+    if na(swing) or dist <= 0 or (min_sl > 0.0 and dist < min_sl)
+        sl := close - fb
+        dist := fb
+        log.info("ALMA_IU fallback SL long close=" + str.tostring(close) + " sl=" + str.tostring(sl) + " atr=" + str.tostring(atr) + " pad=" + str.tostring(pad) + " min_sl=" + str.tostring(min_sl) + " swing=" + str.tostring(swing))
+    if max_stop > 0
+        sl := math.max(sl, close - max_stop)
+        dist := close - sl
+    qty = sharesForDist(dist)
+    if qty > 0
+        lockedSL := sl
+        lockedTP := close + rr * dist
+        origRisk := dist
+        lockedEntry := close
+        stopRaised := false
+        fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? sl - beyond : sl
+        fillTP := tp_mode == "Bar close" ? na : tp_mode == "Beyond" ? lockedTP + beyond : lockedTP
+        longMsg = whEntry("buy", qty, nz(fillSL), nz(fillTP))
+        strategy.entry("Long", strategy.long, qty = qty, alert_message = longMsg)
+        alert(longMsg, alert.freq_once_per_bar_close)
+
+if raise_stop and not flatten and not enterLong and not exitLongOpp and not na(origRisk) and origRisk > 0 and not na(lockedEntry)
+    if strategy.position_size > 0
+        probe = sl_mode == "Bar close" ? close : high
+        progressRR = (probe - lockedEntry) / origRisk
+        if not stopRaised and progressRR >= rr_trigger
+            lockPx = lockedEntry + rr_lock * origRisk
+            if lockPx < close and lockPx > lockedSL
+                lockedSL := lockPx
+                fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? lockPx - beyond : lockPx
+                stopRaised := true
+        if trail_after and stopRaised and rr_trail > 0
+            extra = math.floor((progressRR - rr_trigger) / rr_trail + 1e-8)
+            if extra > 0
+                trailPx = lockedEntry + (rr_lock + extra * rr_trail) * origRisk
+                if trailPx < close and trailPx > lockedSL
+                    lockedSL := trailPx
+                    fillSL := sl_mode == "Bar close" ? na : sl_mode == "Beyond" ? trailPx - beyond : trailPx
+
+if not flatten and not enterLong and not exitLongOpp and not na(lockedSL) and strategy.position_size > 0
+    longClose = whClose("closelong")
+    if sl_mode == "Bar close" and close <= lockedSL
+        strategy.close("Long", comment = "SL close", alert_message = longClose)
+        alert(longClose, alert.freq_once_per_bar_close)
+    else if tp_mode == "Bar close" and close >= lockedTP
+        strategy.close("Long", comment = "TP close", alert_message = longClose)
+        alert(longClose, alert.freq_once_per_bar_close)
+    if sl_mode != "Bar close" and tp_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", stop = fillSL, limit = fillTP, alert_message = longClose)
+    else if sl_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", stop = fillSL, alert_message = longClose)
+    else if tp_mode != "Bar close"
+        strategy.exit("XL", from_entry = "Long", limit = fillTP, alert_message = longClose)
+
+plot(lockedSL, "SL", color.new(color.red, 0), style = plot.style_linebr, linewidth = 1)
+plot(lockedTP, "TP", color.new(color.green, 0), style = plot.style_linebr, linewidth = 1)
+plot(fillSL, "SL fill", color.new(color.red, 60), style = plot.style_linebr, linewidth = 1)
+plot(fillTP, "TP fill", color.new(color.green, 60), style = plot.style_linebr, linewidth = 1)
+
+bar_color = QB == 1 ? color_up : color_dn
+pl75 = plot(p75, color = bar_color, linewidth = 2)
+pl25 = plot(p25, color = bar_color, linewidth = 2)
+fill(pl75, pl25, color = color.new(bar_color, 75))
+barcolor(bar_color)
+
+bull_trend_plot = plot(show_iu_cloud ? bull_trend : na, "Bull Trend", color = color.gray, linewidth = 2)
+bear_trend_plot = plot(show_iu_cloud ? bear_trend : na, "Bear Trend", color = color.gray, linewidth = 2)
+fill(bull_trend_plot, bear_trend_plot, color = show_iu_cloud ? color.new(color.gray, 90) : na)
+
+plotshape(buySig and session_ok, color = color.green, text = "Long", location = location.belowbar, style = shape.labelup, textcolor = color.white)
+plotshape(sellSig and session_ok, color = color.red, text = "Short", location = location.abovebar, style = shape.labeldown, textcolor = color.white)

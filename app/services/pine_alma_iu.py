@@ -79,6 +79,8 @@ def alma_iu_params_from_script(pine_code: str, overrides: dict | None = None) ->
     side = str(extra.get("scan_side") or inputs.get("scan_side") or "both").strip().lower()
     if side not in ("buy", "sell", "both"):
         side = "both"
+    # Hisse variant is long-only in Pine (no short entries).
+    is_hisse = "hisse" in _parse_indicator_title(pine_code).lower()
     sl_mode = str(inputs.get("sl_mode") or "Touch").strip().strip('"').strip("'")
     tp_mode = str(inputs.get("tp_mode") or "Touch").strip().strip('"').strip("'")
     return {
@@ -120,7 +122,7 @@ def alma_iu_params_from_script(pine_code: str, overrides: dict | None = None) ->
         "atr_len": max(1, _as_int(inputs.get("atr_len"), 14)),
         "side": side,
         "allow_long": side in ("buy", "both"),
-        "allow_short": side in ("sell", "both"),
+        "allow_short": False if is_hisse else side in ("sell", "both"),
     }
 
 
@@ -678,15 +680,19 @@ def alma_iu_from_script(
     return bool(alma_iu_snapshot(df, **params).get("pine_al"))
 
 
-def ensure_alma_iu_script() -> None:
-    """Keep the ALMA_IU example available in the Pine list and tester strategies."""
+_ALMA_IU_XAU_NAME = "ALMA_IU 3.22 XAU"
+_ALMA_IU_HISSE_NAME = "ALMA_IU 3.21.1 Hisse"
+
+
+def _ensure_alma_iu_named_script(path_name: str, display_name: str) -> None:
+    """Upsert one ALMA_IU example by exact display name (never steals another variant)."""
     from pathlib import Path
 
     from app.config import BASE_DIR
     from app.database import PineScript, SessionLocal
     from app.services.pine_storage import save_pine_script
 
-    path = BASE_DIR / "examples" / "alma_iu_322.pine"
+    path = BASE_DIR / "examples" / path_name
     if not path.is_file():
         return
     content = path.read_text(encoding="utf-8")
@@ -697,13 +703,16 @@ def ensure_alma_iu_script() -> None:
     try:
         row = (
             db.query(PineScript)
-            .filter(PineScript.name == "ALMA_IU 3.22 XAU")
+            .filter(PineScript.name == display_name)
             .order_by(PineScript.id.asc())
             .first()
         )
-        if row is None:
-            # Prefer an existing upload that already fingerprints as ALMA_IU.
+        if row is None and display_name == _ALMA_IU_XAU_NAME:
+            # Migrate an older unnamed / generic ALMA_IU upload onto the XAU slot only.
+            reserved = {_ALMA_IU_XAU_NAME, _ALMA_IU_HISSE_NAME}
             for cand in db.query(PineScript).order_by(PineScript.id.asc()).all():
+                if (cand.name or "") in reserved:
+                    continue
                 if is_alma_iu_script(cand.pine_content or ""):
                     row = cand
                     break
@@ -711,21 +720,24 @@ def ensure_alma_iu_script() -> None:
             save_pine_script(
                 db,
                 content=content,
-                display_name="ALMA_IU 3.22 XAU",
+                display_name=display_name,
                 original_filename=path.name,
                 al_condition=label,
                 al_source=ALMA_IU_SOURCE,
             )
             return
-        changed = (row.pine_content or "") != content or row.al_source != ALMA_IU_SOURCE
+        changed = (
+            (row.pine_content or "") != content
+            or row.al_source != ALMA_IU_SOURCE
+            or (row.name or "") != display_name
+        )
         if not changed:
             return
         row.pine_content = content
         row.al_condition = label
         row.al_source = ALMA_IU_SOURCE
         row.filename = path.name
-        if not row.name:
-            row.name = "ALMA_IU 3.22 XAU"
+        row.name = display_name
         if row.file_path:
             dest = Path(row.file_path)
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -733,3 +745,13 @@ def ensure_alma_iu_script() -> None:
         db.commit()
     finally:
         db.close()
+
+
+def ensure_alma_iu_script() -> None:
+    """Keep the ALMA_IU XAU example available in the Pine list and tester strategies."""
+    _ensure_alma_iu_named_script("alma_iu_322.pine", _ALMA_IU_XAU_NAME)
+
+
+def ensure_alma_iu_hisse_script() -> None:
+    """Keep the ALMA_IU Hisse (long-only BIST cash) example in tester strategies."""
+    _ensure_alma_iu_named_script("alma_iu_3211_hisse.pine", _ALMA_IU_HISSE_NAME)
