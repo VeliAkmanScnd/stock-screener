@@ -1323,6 +1323,7 @@ def _bar_step_minutes(df: Any) -> float | None:
 def resolve_tester_market(symbol: str, market: str | None = None) -> str:
     """Normalize tester market: viop | fx | bist | nasdaq."""
     from app.services.fx_data import is_fx_pair
+    from app.services.ticker_format import clean_us_symbol
 
     key = str(market or "").strip().lower()
     if key in ("viop", "fx", "bist", "nasdaq"):
@@ -1341,6 +1342,16 @@ def resolve_tester_market(symbol: str, market: str | None = None) -> str:
         return "fx"
     if upper.endswith("1!"):
         return "viop"
+    # If UI/API omitted market, still map known US cash tickers (e.g. MRVL).
+    clean = clean_us_symbol(raw)
+    if clean and not clean.endswith("1!") and clean.isalpha() and 1 <= len(clean) <= 5:
+        try:
+            from app.services.data_fetcher import get_nasdaq_symbols
+
+            if clean in set(get_nasdaq_symbols()):
+                return "nasdaq"
+        except Exception:
+            pass
     return "bist"
 
 
@@ -1354,11 +1365,23 @@ def load_backtest_frame(symbol: str, timeframe: str, period: str, *, market: str
     display = clean_fx_symbol(raw) if universe == "fx" or is_fx_pair(raw) else raw
     df = fetch_ohlcv_one_backtest(raw, timeframe, period=period, market=universe)
     if df is None or df.empty:
+        # Last chance: US cash ticker mis-tagged as BIST/VIOP.
+        if universe in ("bist", "viop"):
+            from app.services.ticker_format import clean_us_symbol
+
+            us = clean_us_symbol(raw)
+            if us and us.isalpha() and 1 <= len(us) <= 5:
+                df = fetch_ohlcv_one_backtest(us, timeframe, period=period, market="nasdaq")
+                if df is not None and not df.empty:
+                    universe = "nasdaq"
+                    display = us
+    if df is None or df.empty:
         raise RuntimeError(
             f"{display} için {timeframe} verisi alınamadı: TradingView bu periyotta "
-            "mum vermedi veya gelen mumların aralığı istenen periyotla uyuşmadı. "
-            "NASDAQ hissesi için Piyasa = Hisse (NASDAQ) seçili olmalı "
-            "(aksi halde BIST sembolü gibi aranır)."
+            "mum vermedi veya gelen mumların aralığı istenen periyotla uyuşmadı "
+            f"(çözülen piyasa={universe}). "
+            "NASDAQ hissesi için Piyasa=NASDAQ seçin; uzun sürede (13ay/2y) 15m "
+            "TV derinliği yetmeyebilir — 30m veya daha kısa veri süresi deneyin."
         )
     df = drop_unclosed_bar(df, timeframe, universe=universe)
     df = prepare_backtest_ohlcv(df)

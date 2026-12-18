@@ -82,6 +82,14 @@ def ensure_tradingview_auth() -> bool:
         return False
 
 
+def _to_naive_ts(value: Any) -> pd.Timestamp:
+    """Drop/convert tz so chunk window compares never mix naive vs aware."""
+    ts = pd.Timestamp(value)
+    if ts.tzinfo is not None:
+        ts = ts.tz_convert("UTC").tz_localize(None)
+    return ts
+
+
 def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame | None:
     if df is None or df.empty:
         return None
@@ -93,6 +101,7 @@ def _normalize_frame(df: pd.DataFrame) -> pd.DataFrame | None:
     out = work[OHLCV_COLS].dropna(how="all")
     if work.index.tz is not None:
         out = out.copy()
+        # Keep wall-clock labels; US/TV often returns exchange-local tz.
         out.index = out.index.tz_localize(None)
     return out if len(out) >= 10 else None
 
@@ -580,7 +589,9 @@ def fetch_ohlcv_one_backtest(
             else:
                 kwargs["period"] = period_key or bp_period
             with _TV_SLOTS:
-                return get_tradingview_provider().get_history(**kwargs)
+                frame = get_tradingview_provider().get_history(**kwargs)
+            # Normalize early so chunk paging never compares tz-aware vs naive.
+            return _normalize_frame(frame) if frame is not None else None
 
         kwargs = {
             "tickers": [ticker],
@@ -603,11 +614,19 @@ def fetch_ohlcv_one_backtest(
 
     def _chunked(ticker: str, interval: str, exchange: str):
         chunk_days = _CHUNK_CALENDAR_DAYS.get(interval, 0)
+        # Prefer provider period first (avoids empty start/end pages on US equities).
+        if use_exchange_kw:
+            base = _one_shot(ticker, interval, period_key=bp_period, exchange=exchange)
+            if base is not None and not getattr(base, "empty", True):
+                span = _frame_span_days(base)
+                if span >= min(want_days, 35):
+                    return base
         if chunk_days <= 0 or want_days <= chunk_days:
             return _one_shot(ticker, interval, start_at=start, end_at=end, exchange=exchange)
         parts: list[pd.DataFrame] = []
         oldest_seen: pd.Timestamp | None = None
         stagnant = 0
+        start_naive = _to_naive_ts(start)
         for w_start, w_end in backtest_chunk_windows(start, end, chunk_days):
             piece = _one_shot(
                 ticker, interval, start_at=w_start, end_at=w_end, exchange=exchange
@@ -617,7 +636,7 @@ def fetch_ohlcv_one_backtest(
                 if parts and stagnant >= 2:
                     break
                 continue
-            piece_oldest = pd.Timestamp(piece.index.min())
+            piece_oldest = _to_naive_ts(piece.index.min())
             # Drop clamped stubs that only repeat the already-known oldest edge
             # (TV often returns a few days at the history floor for older windows).
             if oldest_seen is not None and piece_oldest >= oldest_seen - pd.Timedelta(days=2):
@@ -628,7 +647,7 @@ def fetch_ohlcv_one_backtest(
             stagnant = 0
             parts.append(piece)
             oldest_seen = piece_oldest if oldest_seen is None else min(oldest_seen, piece_oldest)
-            if oldest_seen <= start + pd.Timedelta(days=2):
+            if oldest_seen <= start_naive + pd.Timedelta(days=2):
                 break
             time.sleep(0.15)
         merged = merge_ohlcv_parts(parts)
