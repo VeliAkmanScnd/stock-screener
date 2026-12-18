@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/optimize", tags=["optimize"])
 
 class OptimizeBody(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
+    market: str | None = None  # viop | fx | bist | nasdaq — required for US cash (else BIST assumed)
     timeframe: str = "15m"
     period: str = "60d"
     mode: str = "quick"
@@ -55,6 +56,7 @@ class OptimizeBody(BaseModel):
 
 class ChartBody(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
+    market: str | None = None
     timeframe: str = "15m"
     period: str = "60d"
     job_id: str | None = None

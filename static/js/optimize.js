@@ -947,6 +947,7 @@ async function openOptChart(raw, extra) {
       method: "POST",
       body: JSON.stringify({
         symbol,
+        market: ctx.market || payload.market || optMarketValue(),
         timeframe,
         period,
         job_id: jobId,
@@ -1909,15 +1910,22 @@ function renderOptSymbolList() {
       .join("");
   }
   if (symbol) {
-    const ok = rows.some((r) => r.contract === symbol.value);
-    if (!ok) symbol.value = rows[0]?.contract || "";
+    const typed = String(symbol.value || "").trim().toUpperCase();
+    const ok = rows.some((r) => r.contract === typed);
+    // Keep a free-typed ticker (e.g. MRVL) when Piyasa already matches; only
+    // reset empty / clearly invalid values after a market switch.
+    if (!ok && !typed) symbol.value = rows[0]?.contract || "";
+    else if (!ok && typed && rows.length && market === "viop" && !typed.endsWith("1!")) {
+      // switching away from cash ticker on VIOP list — prefer first contract
+      if (!/^[A-Z]{1,5}$/.test(typed)) symbol.value = rows[0]?.contract || typed;
+    }
     symbol.placeholder =
       market === "fx"
         ? "XAUUSD / EURUSD"
         : market === "bist"
           ? "THYAO / GARAN"
           : market === "nasdaq"
-            ? "AAPL / MSFT"
+            ? "AAPL / MSFT / MRVL"
             : "AKBNK1!";
   }
 }

@@ -1328,9 +1328,18 @@ def resolve_tester_market(symbol: str, market: str | None = None) -> str:
     if key in ("viop", "fx", "bist", "nasdaq"):
         return key
     raw = str(symbol or "").strip()
+    upper = raw.upper()
+    if ":" in upper:
+        ex = upper.split(":", 1)[0]
+        if ex in ("NASDAQ", "NYSE", "AMEX", "CBOE"):
+            return "nasdaq"
+        if ex == "BIST":
+            return "bist"
+        if ex in ("ICMARKETS", "OANDA", "FX", "FOREX"):
+            return "fx"
     if is_fx_pair(raw):
         return "fx"
-    if raw.upper().endswith("1!"):
+    if upper.endswith("1!"):
         return "viop"
     return "bist"
 
