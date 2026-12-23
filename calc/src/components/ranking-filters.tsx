@@ -18,6 +18,7 @@ type RankingFiltersProps = {
   currency: "TL" | "USD";
   shown: number;
   universe: number;
+  extra?: React.ReactNode;
 };
 
 export function RankingFilters({
@@ -26,6 +27,7 @@ export function RankingFilters({
   currency,
   shown,
   universe,
+  extra,
 }: RankingFiltersProps) {
   const [volumeInput, setVolumeInput] = React.useState(
     filter.minVolume > 0 ? formatCompactMoney(filter.minVolume, currency) : "",
@@ -105,6 +107,7 @@ export function RankingFilters({
         <span className="text-xs text-muted-foreground">
           {shown.toLocaleString("tr-TR")} / {universe.toLocaleString("tr-TR")} hisse
         </span>
+        {extra ? <span className="ml-auto">{extra}</span> : null}
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
         <label className="grid gap-1">

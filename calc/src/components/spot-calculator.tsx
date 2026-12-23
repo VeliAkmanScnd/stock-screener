@@ -78,6 +78,7 @@ import {
 } from "@/components/column-filter-head";
 import { RankingFilters } from "@/components/ranking-filters";
 import { RankingSortChips } from "@/components/ranking-sort-chips";
+import { TvDownloadButton } from "@/components/tv-download-button";
 import { ScreenerPanel } from "@/components/screener-panel";
 import { useScreener } from "@/components/use-screener";
 import {
@@ -629,6 +630,12 @@ export function SpotCalculator() {
             currency="TL"
             shown={filteredStocks.length}
             universe={marketPool.length}
+            extra={
+              <TvDownloadButton
+                tickers={filteredStocks.map((row) => row.ticker)}
+                exchange="bist"
+              />
+            }
           />
         </CardHeader>
         <CardContent className="px-0">
@@ -783,6 +790,7 @@ export function SpotCalculator() {
         status={screener.status}
         complete={screener.complete}
         currency="USD"
+        exchange="nasdaq"
       />
 
       <MarketRankingTable
@@ -793,6 +801,7 @@ export function SpotCalculator() {
         status={screener.status}
         complete={screener.complete}
         currency="USD"
+        exchange="nyse"
       />
     </div>
   );

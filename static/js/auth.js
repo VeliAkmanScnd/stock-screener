@@ -116,7 +116,9 @@ async function submitChangePassword(e) {
 function loadCalcFrame(tab) {
   const frame = qs(tab === "hisse" ? "#hisseFrame" : "#viopFrame");
   if (!frame) return;
-  const next = frame.dataset.src || `/calc/?tab=${tab}&embed=1&ui=6`;
+  const next =
+    frame.dataset.src ||
+    `/calc/?tab=${tab}&embed=1&ui=${tab === "hisse" ? "7" : "6"}`;
   if (frame.getAttribute("src") !== next) frame.src = next;
 }
 

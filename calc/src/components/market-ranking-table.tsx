@@ -26,6 +26,7 @@ import {
 } from "@/components/column-filter-head";
 import { RankingFilters } from "@/components/ranking-filters";
 import { RankingSortChips } from "@/components/ranking-sort-chips";
+import { TvDownloadButton } from "@/components/tv-download-button";
 import {
   HYPE_EXTRA_COLUMNS,
   HypeScoreCell,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/ranking-filter";
 import {
   rankForTickers,
+  type MarketExchange,
   type MarketStat,
   type ScreenerSort,
 } from "@/lib/screener";
@@ -57,6 +59,7 @@ type MarketRankingTableProps = {
   status: "loading" | "ok" | "error";
   complete?: boolean;
   currency: "TL" | "USD";
+  exchange: MarketExchange;
 };
 
 export function MarketRankingTable({
@@ -67,6 +70,7 @@ export function MarketRankingTable({
   status,
   complete = true,
   currency,
+  exchange,
 }: MarketRankingTableProps) {
   const [sortKey, setSortKey] = React.useState<ScreenerSort>("score");
   const [colSort, setColSort] = React.useState<ColumnSort | null>(null);
@@ -188,6 +192,12 @@ export function MarketRankingTable({
           currency={currency}
           shown={rows.length}
           universe={names.length}
+          extra={
+            <TvDownloadButton
+              tickers={rows.map((row) => row.ticker)}
+              exchange={exchange}
+            />
+          }
         />
       </CardHeader>
       <CardContent className="px-0">
